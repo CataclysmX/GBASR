@@ -1,5 +1,5 @@
 //! Window that lists the games of `roms/`, compiles the chosen one if needed, then starts it.
-use gbasr::{frontend, gift::Gift, print, roms};
+use gbasr::{frontend, gift::Gift, print, roms, text};
 use sdl2::{controller::{Button, GameController}, event::Event, keyboard::Scancode, mouse::MouseButton, pixels::PixelFormatEnum};
 use std::{io::Read, collections::VecDeque, fs, path::{Path, PathBuf}, process::{Child, Command, Stdio}, time::{Duration, Instant, SystemTime}};
 
@@ -46,6 +46,12 @@ fn newest(dir: &Path) -> SystemTime {
         .max().unwrap_or(SystemTime::UNIX_EPOCH)
 }
 fn date(p: &Path) -> Option<SystemTime> { fs::metadata(p).and_then(|m| m.modified()).ok() }
+/// Translations that the compiled game does not have yet.
+fn new_texts(folder: &Path, exe: Option<SystemTime>) -> bool {
+    let file = folder.join(text::FILE);
+    // The file is only read when it is newer: exporting it changes nothing in the game
+    exe.is_some() && date(&file) > exe && fs::read_to_string(file).is_ok_and(|t| text::translated(&t))
+}
 fn state(exe: Option<SystemTime>, source: SystemTime) -> State {
     match exe { None => State::Missing, Some(d) if d < source => State::Old, _ => State::Ready }
 }
@@ -77,7 +83,9 @@ impl Launcher {
         let source = newest(&Path::new(roms::ROOT).join("src"));
         self.games = roms::list().into_iter().map(|rom| {
             let name = roms::title(&rom);
-            Game { state: state(date(&roms::exe(&roms::folder(&name), &name)), source), gift: is_gift(&name, &header(&rom)), rom, name }
+            let folder = roms::folder(&name);
+            let exe = date(&roms::exe(&folder, &name));
+            Game { state: if new_texts(&folder, exe) { State::Old } else { state(exe, source) }, gift: is_gift(&name, &header(&rom)), rom, name }
         }).collect();
         self.games.sort_by_key(|g| g.state == State::Missing); // stable: still alphabetical
         self.at = self.shown().iter().position(|g| Some(&g.name) == selected.as_ref()).unwrap_or(0);
@@ -100,6 +108,15 @@ impl Launcher {
             Ok(c) => { self.playing = Some(c); self.message.clear() }
             Err(e) => self.message = format!("Impossible de démarrer : {e}"),
         }
+    }
+    /// Writes the texts of the selected game, to translate them.
+    fn texts(&mut self) {
+        let Some(g) = self.selected() else { return };
+        self.message = match fs::read(&g.rom).map_err(|e| e.to_string()).and_then(|r| text::export(&r, &roms::folder(&g.name), &g.name)) {
+            Ok(0) => "Aucun texte trouvé : alphabet inconnu, voir README.".into(),
+            Ok(n) => format!("{n} textes dans textes.po (dossier out). Traduire, puis F5"),
+            Err(e) => e,
+        };
     }
     fn waiting(&self, name: &str) -> bool { self.queue.iter().any(|w| w.name == name) || self.compiling(name) }
     fn compiling(&self, name: &str) -> bool { self.job.as_ref().is_some_and(|j| j.game.name == name) }
@@ -188,6 +205,7 @@ impl Launcher {
         if ok { self.done += 1 } else { self.failed += 1 }
         if self.queue.is_empty() {
             self.message = match (self.done, self.failed) {
+                (1, 0) if roms::folder(&job.game.name).join(text::PROBLEMS).exists() => "Compilé. Textes refusés : textes-problemes.txt".into(),
                 (1, 0) => "Compilation terminée.".into(),
                 (n, 0) => format!("{n} jeux compilés."),
                 (0, 1) => "La compilation a échoué : voir out/launcher.log".into(),
@@ -221,6 +239,7 @@ impl Launcher {
             Scancode::F5 if self.gift.is_none() => self.add(false),
             Scancode::F6 if self.gift.is_none() => self.add_all(ask == Ask::AddAll),
             Scancode::F8 => self.queue.clear(),
+            Scancode::F7 if self.gift.is_none() => self.texts(),
             Scancode::Delete => if let Some(n) = self.selected().map(|g| g.name.clone()) { self.queue.retain(|w| w.name != n) },
             _ => {}
         }
@@ -262,7 +281,7 @@ impl Launcher {
             _ if !self.message.is_empty() => (self.message.clone(), yellow),
             _ if self.gift.is_some() => ("Entrée: donner le cadeau   Échap: annuler".into(), dark),
             _ if self.selected().is_some_and(|g| g.gift) => ("Entrée: envoyer ce cadeau à un jeu   Échap: quitter".into(), dark),
-            _ => (format!("Entrée: jouer  F5: {}  F6: toute la liste", if old { "mettre à jour" } else { "compiler" }), dark),
+            _ => (format!("Entrée: jouer  F5: {}  F6: tout  F7: textes", if old { "mettre à jour" } else { "compiler" }), dark),
         };
         if let Some(j) = &self.job {
             let part = progress(j.step, j.step_at, j.since.elapsed().as_secs_f32()).min(0.99);
@@ -420,6 +439,16 @@ mod tests {
         assert!(is_gift("BUUJ - Top 10 (FRE)", &h) && !is_gift("Jeu", &h[..9]));
         h[0xA0] = b'X';
         assert!(!is_gift("Jeu", &h));
+        // New translations make a game old, but not an exported file alone
+        let folder = std::env::temp_dir().join(format!("gbasr-texts-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let before = Some(SystemTime::UNIX_EPOCH);
+        let po = "msgctxt \"1\"\nmsgid \"a\"\nmsgstr \"\"\n";
+        fs::write(folder.join(text::FILE), po).unwrap();
+        assert!(!new_texts(&folder, before));
+        fs::write(folder.join(text::FILE), po.replace("msgstr \"\"", "msgstr \"b\"")).unwrap();
+        assert!(new_texts(&folder, before) && !new_texts(&folder, None) && !new_texts(&folder, Some(SystemTime::now() + Duration::from_secs(60))));
+        fs::remove_dir_all(&folder).unwrap();
         // The bar goes on, and never back
         let mut last = 0.0;
         for t in 0..80 {

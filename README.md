@@ -17,6 +17,19 @@ d'avant est copiée à côté (`….avant-cadeau.sav`). *BUUJ - Top 10 (FRE)* fa
 entre dix Pokémon ; *Aura Mew* accepte les jeux français ; *10th Anniversary* veut un jeu
 anglais.
 
+**Traduire un jeu** : F7 dans le lanceur (ou `recomp --texts JEU`) écrit ses textes dans `out/<jeu>/textes.po`, un format que
+lisent Poedit, les outils de traduction et tout éditeur de texte. Écrire la traduction dans `msgstr`, garder les codes entre
+accolades, puis F5 : le jeu est recompilé avec, sans que la ROM change. Refaire F7 garde ce qui est déjà traduit.
+
+- Un texte peut être plus long que l'original, sauf ceux marqués « octets au plus » (noms en liste, ou jeux comme Minish Cap).
+  Le jeu ne coupe pas les lignes lui-même : garder à peu près leur longueur.
+- Ce qui n'a pas pu être mis est dans `out/<jeu>/textes-problemes.txt`. Les lettres absentes du jeu sont remplacées par les
+  plus proches (é → e) quand c'est possible.
+- Marche avec Pokémon (Rubis à Émeraude, sauf japonais) et les jeux qui écrivent en alphabet ordinaire. Pas avec les textes
+  compressés ou dessinés. Pour un jeu qui a son propre alphabet, mettre à côté un fichier `table.tbl` en UTF-8 : une ligne par lettre
+  (`41=A`, `0A=\n`) et `/00` pour l'octet qui finit un texte.
+- Quelques lignes sans aucun sens sont des données prises pour du texte : les laisser vides.
+
 **Jouer à distance** : Échap, onglet **Link**. L'un choisit *Héberger* et donne son adresse ; les autres, *Rejoindre*. Par
 Internet, l'hôte doit ouvrir le port TCP 47420 sur sa box et donner son adresse publique. La sauvegarde d'avant la dernière
 connexion est dans `….avant-link.sav`. Pas d'accélération pendant ce temps. La connexion n'est pas chiffrée : n'héberger

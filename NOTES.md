@@ -9,6 +9,7 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 |---|---|
 | `src/bin/launcher.rs` | Fenêtre qui liste les jeux, appelle `recomp` par `cargo run`, puis lance l'exécutable |
 | `src/group.rs` | Câble pour tous les jeux : chaque PC calcule les consoles de tous les joueurs, seules les touches voyagent |
+| `src/text.rs` | Textes d'un jeu : recherche dans la ROM, fichier PO, retour dans la ROM avant de compiler |
 | `src/net.rs` | Messages du câble par TCP : l'hôte numérote les invités et relaie ; `TCP=1` pour le banc d'essai de `link.rs` |
 | `src/gift.rs` | Cadeaux : deux consoles sur un câble exact, BIOS du joueur en attente, multiboot ; banc d'essai : `examples/gift.rs` |
 | `src/link.rs` | Câble link à distance pour les Pokémon de 3e génération ; banc d'essai : `examples/link.rs` |
@@ -34,6 +35,9 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 - **Personnages en morceaux.** Un personnage est souvent fait de plusieurs sprites, découpés autrement à chaque dessin
   (Link). `Scene::groups` les recolle et `whole()` déplace et transforme l'ensemble ; limite : 48x48 pixels.
 - **Sauvegardes.** Elles sont dans `out/<jeu>/` : ne jamais vider ce dossier. `recomp` n'y supprime que `build-tmp`.
+- **Textes (`text.rs`).** Un texte trop long va à la fin de la ROM et ses adresses sont changées : une fausse adresse abîmerait
+  une image, d'où `address` (lue par du code, ou dans une liste) et la règle des groupes. Après un changement, allonger tous les
+  textes d'un jeu et y jouer (fait avec Rouge Feu et Advance Wars 2).
 - **Vitesse de compilation.** Le moteur et les bibliothèques compilés sont communs à tous les jeux (`target/games`, 200 Mo,
   effaçable), avec un verrou : un jeu à la fois. Les morceaux traduits ne sont pas optimisés : Rouge Feu se compile en 7 s
   au lieu de 37 (16 s la première fois après un changement de `src/`), pour 5 à 15 % de calcul en plus en jeu. Un jeu trop

@@ -1,6 +1,6 @@
 //! Static recompiler: GBA ROM -> Cargo workspace of Rust code linked with the `gbasr` runtime.
 use gbasr::cpu::{a_cost, a_flow, a_fmt, a_target, a_fetch, t_cost, t_fetch, t_flow, t_fmt, t_target, Fetch, A, T};
-use gbasr::roms::{self, title, ROOT};
+use gbasr::{roms::{self, title, ROOT}, text};
 use std::{collections::BTreeSet, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 const BASE: u32 = 0x0800_0000;
@@ -272,10 +272,11 @@ fn bl_target(hi: u32, lo: u32, pc: u32) -> u32 {
     pc.wrapping_add(4).wrapping_add(up).wrapping_add((lo & 0x7FF) * 2)
 }
 
-const USAGE: &str = "usage: recomp [--run] [GAME] [OUTDIR]
+const USAGE: &str = "usage: recomp [--run | --texts] [GAME] [OUTDIR]
   GAME    a .gba file, or words to look for in the names of roms/ (nothing: choose from the list)
   OUTDIR  default: out/<name of the game>/
-  --run   start the game once compiled";
+  --run   start the game once compiled
+  --texts write its texts in OUTDIR/textes.po, to translate them, and do not compile. The next compilation uses them";
 
 /// Narrows the list of ROMs down to one, asking the player as long as several remain.
 fn choose(mut query: String) -> PathBuf {
@@ -297,6 +298,7 @@ fn choose(mut query: String) -> PathBuf {
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let start = args.iter().position(|a| a == "--run").map(|i| args.remove(i)).is_some();
+    let texts = args.iter().position(|a| a == "--texts").map(|i| args.remove(i)).is_some();
     if args.len() > 2 || args.iter().any(|a| a.starts_with('-')) { eprintln!("{USAGE}"); std::process::exit(2) }
     let game = args.first().cloned().unwrap_or_default();
     let rom_path = if Path::new(&game).is_file() { PathBuf::from(game) } else { choose(game) };
@@ -306,7 +308,19 @@ fn main() {
     println!("{name}");
     let mut rom = fs::read(&rom_path).expect("read ROM");
     assert!((0xC0..=0x200_0000).contains(&rom.len()), "not a GBA ROM");
+    if texts {
+        match text::export(&rom, &out, &name) {
+            Ok(0) => println!("aucun texte trouvé : ce jeu les compresse ou a son propre alphabet (voir README)"),
+            Ok(n) => println!("{n} textes : {}", out.join(text::FILE).display()),
+            Err(e) => { eprintln!("{e}"); std::process::exit(1) }
+        }
+        return;
+    }
     rom.resize(rom.len().next_multiple_of(4), 0);
+    let (done, problems) = text::import(&mut rom, &out).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    if done > 0 || !problems.is_empty() { println!("{done} textes traduits, {} refusés", problems.len()) }
+    let list = out.join(text::PROBLEMS);
+    if problems.is_empty() { let _ = fs::remove_file(list); } else { fs::write(list, problems.join("\n") + "\n").expect("write problems") }
     let n = rom.len() / 2;
     let mut r = Recomp { rom, flags: [vec![0; n], vec![0; n]], work: Vec::new() };
     r.add(BASE, FUNC);

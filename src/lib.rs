@@ -19,6 +19,7 @@ pub mod roms;
 mod screen;
 mod settings;
 mod smooth;
+pub mod text;
 mod stage;
 mod vulkan;
 pub use cpu::{a, t};

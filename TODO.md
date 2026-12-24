@@ -47,6 +47,8 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
       6. copie de la sauvegarde avant chaque partie, accélération bloquée pendant la liaison.
 - [ ] **Cadeaux Pokémon** : fait (24/12/2026) dans le lanceur. Restent : réussir avec Émeraude (la sauvegarde d'essai n'est pas
       assez avancée) et Saphir (pas de sauvegarde) ; le vrai câble de `src/gift.rs` n'a que le mode à plusieurs consoles.
+- [ ] **Traductions** : fait (24/12/2026), `src/text.rs`. Restent : textes compressés (Golden Sun, Zelda) ; allonger les textes
+      rangés par distance et non par adresse (Minish Cap) ; aperçu dans le jeu.
 - [ ] **Archipelago** (demandé le 24/12/2026) : multiworld randomizer, <https://archipelago.gg>. À étudier : quels jeux GBA il
       gère et pour quelle version de ROM ; se faire passer pour son connecteur BizHawk (lecture et écriture de la mémoire)
       pour garder son client officiel ; chaque partie donne une ROM modifiée, donc à recompiler ou à interpréter.
