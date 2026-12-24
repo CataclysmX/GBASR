@@ -44,7 +44,8 @@ int text_pixel(int bg, int x, int yy, int hofs, int vofs, bool next, out int en)
     int ty = yy - yy % m.y + vofs;
     int ahead = fmod(hofs - io(8 + bg * 2) + 256, 512) - 256;
     int sx = x - e;
-    x = (x + 1024 - e) % 512;
+    int part = (io(8 + bg * 2) & 0x8000) != 0 ? 224 : 240;
+    x = (c & 0x6000) == 0x6000 ? (x + part - e) % part : (x + 1024 - e) % 512;
     int tx = x - x % m.x + hofs;
     if (layers >= 0 && (layers >> bg & 1) != 0 && (sx + ahead < 0 || sx + ahead >= 240)) en = entry(bg, sx, yy - yy % m.y, hofs, vofs);
     else {
@@ -77,7 +78,7 @@ int text(int bg) {
     v = (io(9 + bg * 2) & 511) * s + io(49 + bg * 2) + row % s;
     int vofs = fmod(fdiv(v, s), 512), down = fmod(v, s);
     int c = io(4 + bg);
-    if (!((c >> 14 & 1) == 1 || layers >= 0 && bg > 0) && (X < e * s || X >= (e + 240) * s)) return CLEAR;
+    if (!((c & 0x6000) != 0 || layers >= 0 && bg > 0) && (X < e * s || X >= (e + 240) * s)) return CLEAR;
     int en, x = (X + part) / s;
     int found = text_pixel(bg, x, y, hofs, vofs, false, en);
     if (at_tiles < 0 || (c & 0x80) != 0 || mosaic((c & 0x40) != 0, 0) != ivec2(1)) return found;

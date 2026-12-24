@@ -177,7 +177,7 @@ mod tests {
         let mut g = Gba::new(Box::leak(vec![0; 0x400].into_boxed_slice()), &[&entries]);
         let p = Places { result: 0x0800_0100, count: 1, member: 0x0800_0120, message: 0x0800_0300, print: 0x0800_0140, share: 0x0200_0010, team: 0x0200_0100, id: (0, 0x0200_0000), fought: (0, 0x0200_0001), full: 9, game: 2, again: 3, main: 0, battle: 0, fade: 0, shown: 0 };
         g.hacks = Some(Box::new(Hacks { on: vec![Hack::Exp(2), Hack::Exp(4), Hack::Share], p, turns: 0, scene: false, free: None, old: (0..3).map(|i| (i, entries[i])).collect() }));
-        let mut go = |g: &mut Gba, at: u32, r0: u32| { (g.next, g.r[0]) = (at, r0); hook(g); (g.r[1], look::<2>(g, p.share)) };
+        let go = |g: &mut Gba, at: u32, r0: u32| { (g.next, g.r[0]) = (at, r0); hook(g); (g.r[1], look::<2>(g, p.share)) };
         assert_eq!(go(&mut g, p.result, 100).0, 800);
         assert_eq!(go(&mut g, p.result, 60000).0, 0xFFFF);
         g.r[9] = 0x0200_0020;

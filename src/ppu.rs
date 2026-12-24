@@ -94,6 +94,13 @@ impl Gba {
         let mut regs = Regs { io: [0; 0x2C], affine: self.affine };
         regs.io.copy_from_slice(&self.io[..0x2C]);
         if y == 0 { self.field = if self.width > 240 || self.deep { self.field(&regs) } else { None } }
+        if self.width > 240 {
+            for bg in 0..[4, 2, 0].get(regs.io[0] as usize & 7).copied().unwrap_or(0) {
+                if y == 0 { self.halves.look(bg, regs.io[4 + bg], regs.io[8 + bg * 2], &self.cut, &self.vram) }
+                regs.io[4 + bg] = { let mut x = regs.io[8 + bg * 2]; let c = self.halves.control(bg, regs.io[4 + bg], &mut x); regs.io[8 + bg * 2] = x; c };
+            }
+            if y == 0 { self.halves.next(&self.cut) }
+        }
         let view = View { regs: &regs, vram: &self.vram, pal: &self.pal, oam: &self.oam, width: self.width, field: self.field.as_ref(),
             scale: 1, scroll: [[0; 2]; 4], step: [[0; 4]; 2], poses: None, people: &[],
             windows: [[0; 2]; 4], drawings: [&[]; 2], tiles: None };
@@ -101,6 +108,7 @@ impl Gba {
         let blocked = view.line(y, &mut Layers::new(w, 1), &mut self.fb[y * w..][..w]);
         for bg in 0..4 { self.edges[bg] += (blocked >> bg & 1) as u32 }
         if y == H - 1 {
+            self.cut = self.edges;
             self.scene.glow = self.edges.iter().any(|n| *n >= CUT_LINES);
             if w > 240 && self.edges.iter().any(|n| *n >= CUT_LINES) { fill_margins(&mut self.fb, w, 1) }
             self.edges = [0; 4];
@@ -133,7 +141,7 @@ impl Gba {
 
 /// A background cut at the edge of the original screen on that many lines means that the game has nothing to
 /// show in the margins: they get a glow instead. Less than that is a text box or a score.
-const CUT_LINES: u32 = 64;
+pub(crate) const CUT_LINES: u32 = 64;
 
 /// Fills both margins with a dimmed glow of the colors next to them. `w`: width in GBA pixels.
 pub(crate) fn fill_margins(fb: &mut [u16], w: usize, scale: usize) {
@@ -204,7 +212,7 @@ impl View<'_> {
                             buf[at] = self.moved(i, [x, y], [sub, down], [hofs, vofs], e as usize);
                         }
                     }
-                    self.regs.io[4 + i] & 0x4000 != 0 || self.field.is_some() // on a map, background 0 only holds text boxes
+                    self.regs.io[4 + i] & 0x6000 != 0 || self.field.is_some() // on a map, background 0 only holds text boxes
                 }
                 (1, 2) | (2, 2 | 3) => { layers.drawn[i] = None; buf.fill(CLEAR); self.affine_line(i, row, buf) }
                 (3..=5, 2) => { layers.drawn[i] = None; buf.fill(CLEAR); self.bitmap_line(mode, row, buf) }
@@ -214,6 +222,9 @@ impl View<'_> {
         }
         self.obj_line(row, &mut layers.objs);
         self.people_line(row, &mut layers.objs);
+        // Cut where no one sees it, outside of a window: nothing to hide
+        let mask = self.window_mask(row);
+        blocked &= [e * s, (e + 240) * s - 1].iter().fold(0, |m, &x| m | mask(x, layers.objs[x].window) as u8);
         self.compose(row, &layers.bgs, &layers.objs, line);
         blocked
     }
@@ -221,7 +232,7 @@ impl View<'_> {
     /// Columns that a text background covers. A 256-pixel map only repeats itself beyond the screen.
     fn text_span(&self, bg: usize) -> (usize, usize) {
         let e = self.margin();
-        if self.regs.io[4 + bg] & 0x4000 != 0 || self.field.is_some() && bg > 0 { (0, self.width) } else { (e, e + 240) }
+        if self.regs.io[4 + bg] & 0x6000 != 0 || self.field.is_some() && bg > 0 { (0, self.width) } else { (e, e + 240) }
     }
     /// Draws in GBA pixels, with one more on the right. `moving`: those of the animated tiles, and their entry in the map.
     fn text_line(&self, bg: usize, y: usize, hofs: usize, vofs: usize, out: &mut [u16], moving: &mut Vec<(usize, u16)>) {
@@ -245,7 +256,8 @@ impl View<'_> {
         // The game only prepared what its own scrolling shows: between two frames, the edge already needs the map
         let ahead = (hofs as i32 - self.regs.io[8 + bg * 2] as i32 + 256).rem_euclid(512) - 256;
         let sx = x as i32 - e as i32;
-        let x = (x + 512 * 2 - e) % 512; // position on the original screen, modulo the largest map
+        // Position on the original screen, modulo the largest map, or what `Halves::control` repeats
+        let x = if c & 0x6000 == 0x6000 { let p = if self.regs.io[8 + bg * 2] & 0x8000 != 0 { 224 } else { 240 }; (x + p - e) % p } else { (x + 512 * 2 - e) % 512 };
         let tx = x - x % mw + hofs;
         let screen = (tx >> 8 & wide) + ((ty >> 8 & tall) << wide);
         let map = (c >> 8 & 31) * 0x800 + screen * 0x800 + ((ty >> 3 & 31) * 32 + (tx >> 3 & 31)) * 2;
@@ -424,8 +436,8 @@ impl View<'_> {
         let m = self.regs.io[0x26] as usize >> shift;
         if on { ((m & 15) + 1, (m >> 4 & 15) + 1) } else { (1, 1) }
     }
-
-    fn compose(&self, row: usize, bgs: &[Vec<u16>; 4], objs: &[Obj], out: &mut [u16]) {
+    /// Layers shown at a pixel of the picture; `object`: a sprite of the window kind is there.
+    fn window_mask(&self, row: usize) -> impl Fn(usize, bool) -> u16 + '_ {
         let cnt = self.regs.io[0];
         let s = self.scale as i32;
         let [win0, win1, tall0, tall1]: [_; 4] = std::array::from_fn(|i| {
@@ -434,6 +446,21 @@ impl View<'_> {
             move |p: i32| if a <= b { a <= p && p < b } else { p >= a || p < b }
         });
         let win_y = [cnt >> 13 & 1 != 0 && tall0(row as i32), cnt >> 14 & 1 != 0 && tall1(row as i32)];
+        // Windows that reach the edge of the original screen go on in the margins
+        let e = self.margin() as i32 * s;
+        move |x, object| {
+            let sx = (x as i32 - e).clamp(0, 240 * s - 1);
+            if cnt >> 13 == 0 { 0x3F }
+                else if win_y[0] && win0(sx) { self.regs.io[0x24] }
+                else if win_y[1] && win1(sx) { self.regs.io[0x24] >> 8 }
+                else if cnt & 0x8000 != 0 && object { self.regs.io[0x25] >> 8 }
+                else { self.regs.io[0x25] }
+        }
+    }
+
+    fn compose(&self, row: usize, bgs: &[Vec<u16>; 4], objs: &[Obj], out: &mut [u16]) {
+        let cnt = self.regs.io[0];
+        let windows = self.window_mask(row);
         let bld = self.regs.io[0x28];
         let (eva, evb) = ((self.regs.io[0x29] & 31).min(16) as u32, (self.regs.io[0x29] >> 8 & 31).min(16) as u32);
         let evy = (self.regs.io[0x2A] & 31).min(16) as u32;
@@ -441,16 +468,9 @@ impl View<'_> {
         let mut order: Vec<usize> = (0..4).filter(|i| cnt >> (8 + i) & 1 != 0).collect();
         order.sort_by_key(|&i| self.regs.io[4 + i] & 3);
         let backdrop = self.color(0);
-        // Windows that reach the edge of the original screen go on in the margins
-        let e = self.margin() as i32 * s;
         for x in 0..self.width * self.scale {
             let o = objs[x];
-            let sx = (x as i32 - e).clamp(0, 240 * s - 1);
-            let mask = if cnt >> 13 == 0 { 0x3F }
-                else if win_y[0] && win0(sx) { self.regs.io[0x24] }
-                else if win_y[1] && win1(sx) { self.regs.io[0x24] >> 8 }
-                else if cnt & 0x8000 != 0 && o.window { self.regs.io[0x25] >> 8 }
-                else { self.regs.io[0x25] };
+            let mask = windows(x, o.window);
             // (color, layer): layer 4 = sprite, 5 = backdrop
             let mut top = [(backdrop, 5); 2];
             let mut n = 0;

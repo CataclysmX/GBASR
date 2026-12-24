@@ -67,6 +67,8 @@ pub struct Gba {
     /// BGR555 picture, `width` x 160.
     pub fb: Vec<u16>,
     pub(crate) width: usize,
+    pub(crate) halves: crate::halves::Halves,
+    pub(crate) cut: [u32; 4], // the same on the picture before
     pub(crate) edges: [u32; 4], // lines where each background stops at the edge of the original screen
     pub(crate) smooth: bool,    // record what is needed to add frames
     pub(crate) scene: Scene,
@@ -127,7 +129,7 @@ impl Gba {
             banks: [[0; 3]; 6], fiq: [0; 5], cyc: 0, target: 0, waits: Waits::new(0), busy: (0, 0), irq_at: 0, halted: false, intr_wait: None, bios_latch: 0xE129_F000,
             rom, index, entries, misses: BTreeSet::new(), codes: Vec::new(), hacks: None, jumped: true, pipe: [0; 2], pipe_at: 0,
             ewram: vec![0; 0x40000], iwram: vec![0; 0x8000], vram: vec![0; 0x18000], pal: [0; 0x400], oam: [0; 0x400],
-            io: [0; 0x200], affine: [[0; 2]; 2], fb: vec![0; 240 * 160], width: 240, edges: [0; 4], smooth: false, deep: false, scene: Scene::default(), video_dirty: true, world: World::default(), field: None, video_at: 1006, in_hblank: false,
+            io: [0; 0x200], affine: [[0; 2]; 2], fb: vec![0; 240 * 160], width: 240, halves: Default::default(), cut: [0; 4], edges: [0; 4], smooth: false, deep: false, scene: Scene::default(), video_dirty: true, world: World::default(), field: None, video_at: 1006, in_hblank: false,
             frame_done: false, apu: Apu::default(), audio_at: 512, timers: Default::default(), dma: Default::default(), link: None, wire: None, group: None, blind: false, multiboot: None, stop_at: u64::MAX,
             save_kind, save: vec![0xFF; size], save_dirty: false,
             flash_state: 0, flash_id: false, flash_erase: false, flash_bank: 0,

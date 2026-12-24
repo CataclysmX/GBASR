@@ -20,11 +20,15 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 | `src/smooth.rs` | Garde 12 images du jeu ; `plan()` décide quoi dessiner entre deux, `moves()` calcule les mouvements |
 | `src/flow.rs` | Images inventées (Fluidité++) et dessins intermédiaires des petits sprites (`alike`, `Drawing`) |
 | `src/field.rs` | Vraies cartes dans les marges ; `CASTS` : adresses des personnages, par version de jeu |
+| `src/halves.rs` | Marges des jeux sans carte connue : moitié de décor restée ancienne (Hypnose), fond de 256 points qui défile |
 | `src/vulkan.rs`, `src/shaders/` | Même dessin par la carte graphique, puis filtres et mise à l'échelle |
 | `src/screen.rs`, `settings.rs`, `frontend.rs`, `mouse.rs` | Couleurs et filtres ; menu ; fenêtre, boucle de jeu, mode sans fenêtre ; clics dans les jeux |
 
 ## À savoir
 
+- **Bit 13 de BGxCNT.** Il ne sert à rien pour un fond de texte ; `Halves::control` y note « ce fond continue dans les marges »
+  (détail dans son commentaire). Un fond de 256 points ne continue qu'après 16 points de défilement sans réécriture, et
+  jamais si un sol (plus de 48 lignes, ou réécrit en défilant) s'arrête au bord : Sonic garde donc le halo.
 - **Deux moteurs de dessin.** `ppu.rs` et `draw.comp` doivent donner la même image. Seul le halo des marges peut varier,
   de 2/31 au plus. Les `.spv` sont gardés avec les sources ; `src/shaders/build.sh` (glslc) les refait.
 - **Écran rapide.** Au-dessus de 100 Hz, le jeu calcule son image suivante pendant le dessin de l'image affichée
