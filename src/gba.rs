@@ -1,5 +1,5 @@
 //! Machine state, memory map, I/O, DMA, timers, interrupts, save memory and the dispatcher.
-use crate::{apu::Apu, cart::{Clock, Eeprom, Rtc}, cpu::{self, Waits}, field::{Field, World}, smooth::Scene, Entry};
+use crate::{apu::Apu, cart::{Clock, Eeprom, Rtc}, cpu::{self, Waits}, field::{Field, World}, gift::Wire, link::Link, smooth::Scene, Entry};
 use std::collections::BTreeSet;
 
 const VBLANK: u16 = 1;
@@ -39,6 +39,8 @@ pub struct Gba {
     pub cyc: i32,
     target: u64,
     waits: Waits,
+    /// Cycles left of a long BIOS call, and where it returns: interrupts can come in the middle of it.
+    pub(crate) busy: (u64, u32),
     irq_at: u64, // when the CPU notices the last interrupt request
     pub(crate) halted: bool,
     pub(crate) intr_wait: Option<u32>, // r12 to restore after IntrWait
@@ -79,9 +81,13 @@ pub struct Gba {
     audio_at: u64,
     timers: [Timer; 4],
     dma: [Dma; 4],
+    pub link: Option<Link>,
+    pub(crate) wire: Option<Wire>,
+    pub(crate) multiboot: Option<[u32; 2]>,
+    pub(crate) stop_at: u64,
 
     save_kind: SaveKind,
-    pub(crate) save: Vec<u8>,
+    pub save: Vec<u8>,
     pub(crate) save_dirty: bool,
     flash_state: u8, // 0-2: unlock sequence; 3: byte program; 4: bank select
     flash_id: bool,
@@ -113,11 +119,11 @@ impl Gba {
         for (i, e) in entries.iter().enumerate() { index[(e.0 as usize & 0x1FF_FFFF) >> 1] = i as u32 + 1 }
         let mut g = Gba {
             r: [0; 16], n: 0, z: 1, c: false, v: false, next: 0x0800_0000, thumb: false, mode: 0x1F, spsr: 0,
-            banks: [[0; 3]; 6], fiq: [0; 5], cyc: 0, target: 0, waits: Waits::new(0), irq_at: 0, halted: false, intr_wait: None, bios_latch: 0xE129_F000,
+            banks: [[0; 3]; 6], fiq: [0; 5], cyc: 0, target: 0, waits: Waits::new(0), busy: (0, 0), irq_at: 0, halted: false, intr_wait: None, bios_latch: 0xE129_F000,
             rom, index, entries, misses: BTreeSet::new(), codes: Vec::new(), jumped: true, pipe: [0; 2], pipe_at: 0,
             ewram: vec![0; 0x40000], iwram: vec![0; 0x8000], vram: vec![0; 0x18000], pal: [0; 0x400], oam: [0; 0x400],
             io: [0; 0x200], affine: [[0; 2]; 2], fb: vec![0; 240 * 160], width: 240, edges: [0; 4], smooth: false, deep: false, scene: Scene::default(), video_dirty: true, world: World::default(), field: None, video_at: 1006, in_hblank: false,
-            frame_done: false, apu: Apu::default(), audio_at: 512, timers: Default::default(), dma: Default::default(),
+            frame_done: false, apu: Apu::default(), audio_at: 512, timers: Default::default(), dma: Default::default(), link: None, wire: None, multiboot: None, stop_at: u64::MAX,
             save_kind, save: vec![0xFF; size], save_dirty: false,
             flash_state: 0, flash_id: false, flash_erase: false, flash_bank: 0,
             eeprom: Eeprom::default(), eeprom_ready: 0, rtc: has(b"SIIRTC_V").then(Rtc::default), clock: Clock::default(),
@@ -176,7 +182,7 @@ impl Gba {
         let w = &self.waits;
         self.cyc -= cost + seq * w.seq + jump * w.jump + data * w.data + literals * w.rom32;
     }
-    fn now(&self) -> u64 { self.target.wrapping_sub(self.cyc as i64 as u64) }
+    pub(crate) fn now(&self) -> u64 { self.target.wrapping_sub(self.cyc as i64 as u64) }
     /// Make the running code return to the dispatcher so that events and IRQs get re-evaluated.
     pub(crate) fn kick(&mut self) {
         if self.cyc > 0 { self.target -= self.cyc as u64; self.cyc = 0 }
@@ -184,8 +190,11 @@ impl Gba {
     fn events(&mut self) {
         loop {
             let now = self.now();
+            if now >= self.stop_at { self.kick(); return }
             let (mut at, mut which) = (self.video_at, 4);
             if self.audio_at < at { at = self.audio_at; which = 5 }
+            if let Some(l) = self.link.as_ref().filter(|l| l.at < at) { at = l.at; which = 6 }
+            if let Some(w) = self.wire.as_ref().filter(|w| w.at < at) { at = w.at; which = 7 }
             for (i, t) in self.timers.iter().enumerate() {
                 if t.free_running(i) && t.overflow_at() < at { at = t.overflow_at(); which = i }
             }
@@ -193,18 +202,34 @@ impl Gba {
                 match which {
                     4 => self.video_event(),
                     5 => { self.audio_at += 512; self.apu.sample(&mut self.io) }
+                    6 => self.link_event(),
+                    7 => {
+                        let w = self.wire.as_mut().unwrap();
+                        w.at = u64::MAX;
+                        let words = w.words;
+                        self.link_end(words);
+                    }
                     i => { self.timers[i].start = at; self.timer_overflow(i) }
                 }
                 if self.frame_done { return }
                 continue;
             }
+            at = at.min(self.stop_at);
             let mut pending = self.io[0x100] & self.io[0x101] & 0x3FFF != 0;
             if pending && now < self.irq_at { pending = false; at = at.min(self.irq_at) }
             if self.halted && !pending { self.target = at; self.cyc = 0; continue }
             self.halted = false;
+            let enter = pending && self.io[0x104] & 1 != 0 && self.mode & 0x80 == 0;
+            if !enter && self.busy.0 > 0 && self.next == self.busy.1 {
+                let step = self.busy.0.min(at - now);
+                self.busy.0 -= step;
+                self.target = now + step;
+                self.cyc = 0;
+                continue;
+            }
             self.target = at;
             self.cyc = (at - now) as i32;
-            if pending && self.io[0x104] & 1 != 0 && self.mode & 0x80 == 0 { self.enter_irq() }
+            if enter { self.enter_irq() }
             return;
         }
     }
@@ -265,6 +290,37 @@ impl Gba {
         }
     }
 
+    // ---- Link port ----
+    fn link_event(&mut self) {
+        let Some(l) = &mut self.link else { return };
+        // The game has not read the last transfer yet (it does without interrupts while it loads a place): one lost, and it
+        // would mix up the words of all the packets that follow
+        if self.io[0x101] & SERIAL != 0 { l.wait(); return }
+        if let Some(words) = l.transfer(self.io[0x95]) { self.link_end(words) }
+    }
+    fn link_end(&mut self, words: [u16; 4]) {
+        self.io[0x90..0x94].copy_from_slice(&words);
+        self.io[0x94] &= !0x80;
+        if self.io[0x94] & 0x4000 != 0 { self.irq(SERIAL) }
+    }
+    /// The port is in the mode for several consoles.
+    pub(crate) fn multi(&self) -> bool { self.io[0x94] & 0x3000 == 0x2000 && self.io[0x9A] & 0x8000 == 0 }
+    /// After any write to the registers of the port.
+    fn link_set(&mut self) {
+        let now = self.now();
+        let multi = self.multi();
+        if let Some(w) = self.wire.as_mut().filter(|w| multi && w.id == 0 && w.at == u64::MAX && w.started.is_none()) {
+            if self.io[0x94] & 0x80 != 0 { w.started = Some((self.io[0x95], now + 36 * [1748, 437, 291, 146][self.io[0x94] as usize & 3])) }
+            self.kick();
+        }
+        // Between two links, the games only turn off the interrupt of the port
+        let word = (self.io[0x94] & 0x7000 == 0x6000 && self.io[0x9A] & 0x8000 == 0).then_some(self.io[0x95]);
+        let Some(l) = &mut self.link else { return };
+        l.set(word, now);
+        if word.is_some() && self.io[0x94] & 0x80 != 0 { if l.at == u64::MAX { l.begin(now) } }
+        self.kick();
+    }
+
     // ---- DMA ----
     fn dma_trigger(&mut self, timing: u16) {
         for i in 0..4 { if self.io[0x5D + i * 6] & 0xB000 == 0x8000 | timing << 12 { self.dma_run(i) } }
@@ -311,6 +367,11 @@ impl Gba {
             0x80 | 0x82 | 0x84 | 0x86 => self.timer_value((i - 0x80) / 2),
             0x42 => self.io[i] as u32 & 0x80 | self.apu.active(),
             0x48..=0x4F => self.apu.wave_read(&self.io, i - 0x48),
+            0x94 if self.wire.is_some() && self.multi() => {
+                let w = self.wire.as_ref().unwrap();
+                (self.io[i] & !0x7C | w.id << 4 | w.id << 2 | (w.ready as u16) << 3) as u32
+            }
+            0x94 if self.link.is_some() && self.io[i] & 0x3000 == 0x2000 => (self.io[i] & !0x7C | self.link.as_ref().unwrap().status()) as u32,
             _ => self.io[i] as u32,
         }
     }
@@ -363,6 +424,7 @@ impl Gba {
                 (self.io[0x90], self.io[0x91]) = (0xFFFF, 0xFFFF);
                 if new & 0x4000 != 0 { self.irq(SERIAL) }
             }
+            0x94 | 0x95 | 0x9A if self.link.is_some() || self.wire.is_some() => { self.io[i] = new; self.link_set() }
             0x100 | 0x104 => { self.io[i] = new; self.kick() }
             0x101 => self.io[i] &= !v,
             0x102 => { self.io[i] = new; self.waits = Waits::new(new) }
@@ -551,13 +613,24 @@ impl Gba {
     }
 
     // ---- Dispatcher ----
+    pub fn load_save(&mut self, d: &[u8]) { let n = d.len().min(self.save.len()); self.save[..n].copy_from_slice(&d[..n]) }
+    /// A part of a frame, for two consoles that must stay together.
+    pub(crate) fn run_for(&mut self, cycles: u64) {
+        self.stop_at = self.now() + cycles;
+        self.run();
+        self.stop_at = u64::MAX;
+    }
     pub fn run_frame(&mut self) {
         let codes = std::mem::take(&mut self.codes);
         crate::patches::write(self, &codes);
         self.codes = codes;
+        if let Some(l) = &mut self.link { l.receive() }
         self.frame_done = false;
+        self.run();
+    }
+    fn run(&mut self) {
         while !self.frame_done {
-            if self.cyc <= 0 { self.events(); continue }
+            if self.cyc <= 0 { self.events(); if self.now() >= self.stop_at { return } continue }
             let pc = self.next;
             if pc < 0x4000 { self.bios_return(pc); continue }
             if pc >> 25 == 4 {

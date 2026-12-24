@@ -8,9 +8,12 @@ mod flow;
 pub mod frontend;
 mod cart;
 mod gba;
+pub mod gift;
+pub mod link;
 mod mouse;
 mod patches;
 mod ppu;
+pub mod roms;
 mod screen;
 mod settings;
 mod smooth;
@@ -18,6 +21,7 @@ mod stage;
 mod vulkan;
 pub use cpu::{a, t};
 pub use gba::Gba;
+pub use settings::print;
 
 /// Recompiled entry point; bit 0 of the address is set for Thumb.
 pub type Entry = (u32, fn(&mut Gba));

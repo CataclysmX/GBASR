@@ -1,5 +1,6 @@
 //! Static recompiler: GBA ROM -> Cargo workspace of Rust code linked with the `gbasr` runtime.
 use gbasr::cpu::{a_cost, a_flow, a_fmt, a_target, a_fetch, t_cost, t_fetch, t_flow, t_fmt, t_target, Fetch, A, T};
+use gbasr::roms::{self, title, ROOT};
 use std::{collections::BTreeSet, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 const BASE: u32 = 0x0800_0000;
@@ -271,31 +272,19 @@ fn bl_target(hi: u32, lo: u32, pc: u32) -> u32 {
     pc.wrapping_add(4).wrapping_add(up).wrapping_add((lo & 0x7FF) * 2)
 }
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const USAGE: &str = "usage: recomp [--run] [GAME] [OUTDIR]
   GAME    a .gba file, or words to look for in the names of roms/ (nothing: choose from the list)
   OUTDIR  default: out/<name of the game>/
   --run   start the game once compiled";
 
-fn list_roms(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for p in entries.flatten().map(|e| e.path()) {
-        if p.is_dir() { list_roms(&p, out) } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gba")) { out.push(p) }
-    }
-}
-fn title(p: &Path) -> String { p.file_stem().unwrap_or_default().to_string_lossy().into_owned() }
-
 /// Narrows the list of ROMs down to one, asking the player as long as several remain.
 fn choose(mut query: String) -> PathBuf {
-    let mut all = Vec::new();
-    list_roms(&Path::new(ROOT).join("roms"), &mut all);
-    all.sort_by_key(|p| title(p).to_lowercase());
+    let all = roms::list();
     let mut shown: Vec<&PathBuf> = Vec::new();
     loop {
         if let Some(p) = query.parse::<usize>().ok().and_then(|n| shown.get(n.wrapping_sub(1))) { return p.to_path_buf() }
-        let words: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
-        shown = all.iter().filter(|p| { let t = title(p).to_lowercase(); words.iter().all(|w| t.contains(w)) }).collect();
-        if let ([p], false) = (&shown[..], words.is_empty()) { return p.to_path_buf() }
+        shown = all.iter().filter(|p| roms::matches(&title(p), &query)).collect();
+        if let ([p], false) = (&shown[..], query.trim().is_empty()) { return p.to_path_buf() }
         for (i, p) in shown.iter().enumerate().take(40) { println!("{:4}  {}", i + 1, title(p)) }
         if shown.len() > 40 { println!("      ... et {} autres", shown.len() - 40) }
         println!("{} jeux. Numéro, ou mots à chercher :", shown.len());
@@ -313,7 +302,7 @@ fn main() {
     let rom_path = if Path::new(&game).is_file() { PathBuf::from(game) } else { choose(game) };
     let rom_path = fs::canonicalize(&rom_path).unwrap_or_else(|e| panic!("{}: {e}", rom_path.display()));
     let name = title(&rom_path);
-    let out = args.get(1).map_or_else(|| Path::new(ROOT).join("out").join(&name), PathBuf::from);
+    let out = args.get(1).map_or_else(|| roms::folder(&name), PathBuf::from);
     println!("{name}");
     let mut rom = fs::read(&rom_path).expect("read ROM");
     assert!((0xC0..=0x200_0000).contains(&rom.len()), "not a GBA ROM");
@@ -367,8 +356,8 @@ fn main() {
     write("rom.gba", &r.rom);
     let ok = |c: &mut Command| c.status().unwrap_or_else(|e| panic!("{c:?}: {e}")).success();
     if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(build.join("Cargo.toml"))) { std::process::exit(1) }
-    let exe = out.join(&name);
-    fs::rename(build.join("target/release/game"), &exe).expect("name the executable");
+    let exe = roms::exe(&out, &name);
+    fs::rename(roms::exe(&build.join("target/release"), "game"), &exe).expect("name the executable");
     if let Err(e) = fs::remove_dir_all(&build) { eprintln!("cannot delete {}: {e}", build.display()) }
     println!("{}", exe.display());
     if start && !ok(&mut Command::new(fs::canonicalize(exe).expect("executable path"))) { std::process::exit(1) }

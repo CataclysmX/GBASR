@@ -24,7 +24,7 @@ Esc (Guide or left stick click on a gamepad) opens the settings. Default keys: a
 Enter=Start, Backspace=Select, Tab=fast forward";
 
 /// Through a temporary file: a crash must not destroy the previous save.
-fn write_save(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_save(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     fs::write(&tmp, data).and_then(|_| fs::rename(&tmp, path))
@@ -33,6 +33,12 @@ fn write_save(path: &Path, data: &[u8]) -> std::io::Result<()> {
 /// The save in `folder`, or next to the executable when it is empty.
 fn place(name: &str, folder: &str) -> PathBuf {
     if folder.is_empty() { std::env::current_exe().expect("executable path").with_file_name(name) } else { Path::new(folder).join(name) }
+}
+
+/// The save that a compiled game will use, for the launcher.
+pub fn save_of(title: &str) -> Option<PathBuf> {
+    let name = format!("{title}.sav");
+    [Path::new(&Settings::load().saves).join(&name), crate::roms::folder(title).join(&name)].into_iter().find(|p| p.is_absolute() && p.is_file())
 }
 
 /// Where the save is. The first time, it is copied from where it was before: next to the executable, or to the original ROM.
@@ -132,7 +138,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     }));
     if let Some(p) = &save {
         match fs::read(p) {
-            Ok(d) => { let n = d.len().min(g.save.len()); g.save[..n].copy_from_slice(&d[..n]) }
+            Ok(d) => g.load_save(&d),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => { eprintln!("cannot read save {}: {e}", p.display()); std::process::exit(1) }
         }

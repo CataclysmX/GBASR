@@ -34,6 +34,7 @@ impl Gba {
         let [r0, r1, r2, r3] = [self.r[0], self.r[1], self.r[2], self.r[3]];
         self.cyc -= 40;
         self.bios_latch = 0xE3A0_2004;
+        let before = self.cyc;
         match n {
             0 => {
                 let flag = self.rd8(0x0300_7FFA);
@@ -111,11 +112,24 @@ impl Gba {
                 self.emit(r1, &v, n != 22);
             }
             25 => self.io[0x44] = if r0 != 0 { 0x200 } else { 0 },
+            // Sends a program to the console at the other end of the cable, which has already answered
+            37 if self.wire.is_some() => {
+                self.multiboot = Some([self.rd32(r0 + 0x20), self.rd32(r0 + 0x24)]);
+                self.r[0] = 0;
+                self.stop_at = 0;
+                self.kick();
+            }
             31 => {
                 let f = self.rd32(r0 + 4) as f64;
                 self.r[0] = (f / 2f64.powf((180.0 - r1 as f64 - r2 as f64 / 256.0) / 12.0)) as u32;
             }
             _ => eprintln!("warning: BIOS call {n:#x} ignored (from {:08x})", self.next),
+        }
+        // Copies and decompressions can last most of a frame: Pokémon loses the link if its timer waits for the end
+        if matches!(n, 11 | 12 | 17..=24) && self.busy.0 == 0 {
+            self.busy = ((before - self.cyc) as u64, self.next);
+            self.cyc = before;
+            self.kick();
         }
     }
 
