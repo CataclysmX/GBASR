@@ -8,6 +8,15 @@
 [Courir partout]
 22036E14 0200
 
+# FireRed 1.0 and the games made from it (Psychic Adventures): same memory
+== BPRE0
+[Pas de combat sauvage]
+320386DC 0001
+- 320386DC 0000
+# gMapHeader.allowRunning
+[Courir partout]
+22036E14 0200
+
 == BPEF0
 [Pas de combat sauvage]
 32038C00 0001

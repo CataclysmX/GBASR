@@ -14,6 +14,7 @@ pub mod link;
 mod mouse;
 pub mod net;
 mod patches;
+mod pokemon;
 mod ppu;
 pub mod roms;
 mod screen;

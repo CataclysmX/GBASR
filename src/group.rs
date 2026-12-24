@@ -105,6 +105,7 @@ impl Group {
     /// Restarts the console `g` of player `me`, with those of the others around it.
     pub fn start(g: &mut Gba, me: usize, b: &Begin) -> Result<(), String> {
         let mine = b.players.get(me).ok_or("Joueur inconnu.")?;
+        crate::pokemon::install(g, Vec::new()); // the consoles share this code
         // Compiled and interpreted code do not see interrupts at the same moment: the same one for all, or none
         let compiled = b.players.iter().all(|p| (p.size, p.rom, p.code) == (mine.size, mine.rom, mine.code));
         let mut others = Vec::new();

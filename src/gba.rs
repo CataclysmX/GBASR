@@ -47,11 +47,12 @@ pub struct Gba {
     pub(crate) bios_latch: u32, // what reads of the protected BIOS return
 
     pub(crate) rom: &'static [u8],
-    index: Vec<u32>, // ROM halfword -> 1 + position in `entries`
-    entries: Vec<Entry>,
+    pub(crate) index: Vec<u32>, // ROM halfword -> 1 + position in `entries`
+    pub(crate) entries: Vec<Entry>,
     pub(crate) misses: BTreeSet<u32>,
     /// Patches to write before each frame.
     pub(crate) codes: Vec<(u32, u16)>,
+    pub(crate) hacks: Option<Box<crate::pokemon::Hacks>>,
     jumped: bool,
     pipe: [u32; 2], // interpreter prefetch, valid for address `pipe_at`
     pipe_at: u32,
@@ -124,7 +125,7 @@ impl Gba {
         let mut g = Gba {
             r: [0; 16], n: 0, z: 1, c: false, v: false, next: 0x0800_0000, thumb: false, mode: 0x1F, spsr: 0,
             banks: [[0; 3]; 6], fiq: [0; 5], cyc: 0, target: 0, waits: Waits::new(0), busy: (0, 0), irq_at: 0, halted: false, intr_wait: None, bios_latch: 0xE129_F000,
-            rom, index, entries, misses: BTreeSet::new(), codes: Vec::new(), jumped: true, pipe: [0; 2], pipe_at: 0,
+            rom, index, entries, misses: BTreeSet::new(), codes: Vec::new(), hacks: None, jumped: true, pipe: [0; 2], pipe_at: 0,
             ewram: vec![0; 0x40000], iwram: vec![0; 0x8000], vram: vec![0; 0x18000], pal: [0; 0x400], oam: [0; 0x400],
             io: [0; 0x200], affine: [[0; 2]; 2], fb: vec![0; 240 * 160], width: 240, edges: [0; 4], smooth: false, deep: false, scene: Scene::default(), video_dirty: true, world: World::default(), field: None, video_at: 1006, in_hblank: false,
             frame_done: false, apu: Apu::default(), audio_at: 512, timers: Default::default(), dma: Default::default(), link: None, wire: None, group: None, blind: false, multiboot: None, stop_at: u64::MAX,
@@ -187,6 +188,13 @@ impl Gba {
         self.cyc -= cost + seq * w.seq + jump * w.jump + data * w.data + literals * w.rom32;
     }
     pub(crate) fn now(&self) -> u64 { self.target.wrapping_sub(self.cyc as i64 as u64) }
+    /// Screen, sound and timers wait that many cycles, which the program has for itself; negative: less than before.
+    pub(crate) fn hold(&mut self, cycles: i32) {
+        let d = cycles as i64;
+        for t in [&mut self.target, &mut self.video_at, &mut self.audio_at, &mut self.irq_at, &mut self.eeprom_ready] { *t = t.wrapping_add_signed(d) }
+        for t in &mut self.timers { t.start = t.start.wrapping_add_signed(d) }
+        self.cyc += cycles;
+    }
     /// Make the running code return to the dispatcher so that events and IRQs get re-evaluated.
     pub(crate) fn kick(&mut self) {
         if self.cyc > 0 { self.target -= self.cyc as u64; self.cyc = 0 }

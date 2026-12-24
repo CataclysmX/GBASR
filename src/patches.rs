@@ -1,6 +1,6 @@
 //! Patches of each game: values kept in its memory, turned on in the settings. Written like the codes of a CodeBreaker, so
 //! that those found elsewhere work. The ROM is never changed: its code is already compiled.
-use crate::Gba;
+use crate::{pokemon::{self, Hack}, Gba};
 
 /// Those that come with the program, checked on these versions of the games.
 const KNOWN: &str = include_str!("patches.txt");
@@ -17,6 +17,8 @@ pub struct Patch {
     /// Written once when the player turns it off, for what the game does not put back.
     off: Vec<(u32, u16)>,
     running: bool,
+    /// Not in the memory: a hook in the code of the game.
+    hack: Option<Hack>,
 }
 
 /// Name of the game in the settings and in the list: its code in the ROM, and its version.
@@ -24,6 +26,13 @@ pub fn game(rom: &[u8]) -> String {
     let code = rom.get(0xAC..0xB0).unwrap_or(b"????");
     let code: String = code.iter().map(|c| if c.is_ascii_alphanumeric() { *c as char } else { '_' }).collect();
     format!("{code}{}", rom.get(0xBC).unwrap_or(&0))
+}
+
+/// Everything that this ROM can have.
+pub fn all(rom: &[u8], own: &str) -> Vec<Patch> {
+    let mut all = list(&game(rom), own);
+    if pokemon::can(rom) { all.splice(0..0, pokemon::NAMES.map(|(n, h)| Patch { name: n.into(), hack: Some(h), ..Patch::default() })); }
+    all
 }
 
 /// The patches of a game, then those of the player.
@@ -71,6 +80,7 @@ pub fn update(g: &mut Gba, all: &mut [Patch]) {
         p.running = p.on;
     }
     g.codes = all.iter().filter(|p| p.on).flat_map(|p| p.codes.clone()).collect();
+    pokemon::install(g, all.iter().filter(|p| p.on).filter_map(|p| p.hack).collect());
 }
 
 /// To do before each frame. 3: byte, 8: 16 bits, 2: more bits, 6: fewer bits; 7 and A: the next one only if equal, or different.

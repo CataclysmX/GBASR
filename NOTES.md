@@ -70,6 +70,10 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
   Nuages : `cloud` (`show.frag`), fixes par rapport au monde et poussés par le vent. Dehors ou non : type de carte des Pokémon
   (`Field::open`), sinon un grand lieu avec de l'herbe (`Memory::open`, gardé jusqu'au prochain lieu).
   Avec `Gba::deep`, `field.rs` lit la carte plus loin. Essai : `--smooth --vulkan --3d` (et `--every`) écrit `SORTIE.3d.ppm`.
+- **Patchs de Pokémon** (`src/pokemon.rs`). Des crochets : dans la table du code compilé, l'adresse où revient un appel mène
+  d'abord à `hook`. Les endroits sont reconnus par leur forme (`places`), pas par version. Vitesse : `CallCallbacks` est rappelé
+  plusieurs fois par image, et `Gba::hold` fige écran, son et minuteries pendant les tours ajoutés (un seul tour prend déjà
+  100 lignes sur 228). Essayé en combat : Rouge Feu, Émeraude, Saphir, Psychic Adventures. Essai : `--headless` avec `--patch NOM`.
 - **Patchs** (`src/patches.rs`, `src/patches.txt`). Codes en mémoire écrits avant chaque image. La ROM ne change pas : code compilé.
   Pas de combat sauvage = `sWildEncountersDisabled` : essayé en jeu sur Rouge Feu ; Émeraude et Saphir : même code dans la ROM
   seulement. Saphir n'a pas *Courir partout* : adresse de `gMapHeader` à trouver. Essai : `--headless ... --patches`.

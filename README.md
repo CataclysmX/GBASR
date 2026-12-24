@@ -74,9 +74,15 @@ peut le copier seul sur un autre PC Linux qui a SDL2.
   - **Infos (FPS)** : temps de dessin (et de la carte graphique avec Vulkan), images/s de l'écran, du jeu (et sa vitesse), images différentes par seconde (Animation).
   - **Heure** (Émeraude, Saphir, Rubis…) : *réelle* ; *réelle x2*, qui part de l'heure du lancement et avance deux fois
     plus vite ; ou *manuelle*, à régler, qui avance ensuite normalement, même jeu fermé ;
-  - **Patchs** : ceux du jeu lancé, tous éteints au départ, et le choix est gardé pour chaque jeu. Fournis : *Pas de combat sauvage*
-    (Rouge Feu, Émeraude, Saphir), *Courir partout* (Rouge Feu, Émeraude ; il faut les chaussures de sport), *Coeurs infinis*
-    (Minish Cap). Pour en ajouter, créer `patchs.txt` à côté du jeu, puis le relancer :
+  - **Patchs** : ceux du jeu lancé, tous éteints au départ, et le choix est gardé pour chaque jeu. Fournis :
+    - Pokémon Rubis, Saphir, Émeraude, Rouge Feu, Vert Feuille, et les jeux faits à partir d'eux si leur code est resté le même
+      (Psychic Adventures) : *Multi Exp* (ceux qui n'ont pas combattu gagnent la moitié, sans message), *Expérience x2* et
+      *x4* (les deux ensemble : x8), *Combats rapides* (le jeu avance 4 fois plus vite en combat, la musique reste normale),
+      *Exploration rapide* (2 fois plus vite hors combat). Les deux derniers s'arrêtent pendant une partie à distance ;
+    - *Pas de combat sauvage* (Rouge Feu, Émeraude, Saphir, Psychic Adventures), *Courir partout* (les mêmes sauf Saphir ; il
+      faut les chaussures de sport), *Coeurs infinis* (Minish Cap).
+
+    Pour en ajouter, créer `patchs.txt` à côté du jeu, puis le relancer :
 
         [Nom du patch]
         32002AEA 0018

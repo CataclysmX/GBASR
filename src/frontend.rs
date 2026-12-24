@@ -10,6 +10,7 @@ use std::{fs, path::{Path, PathBuf}, time::{Duration, Instant}};
 const USAGE: &str = "options:
   --save FILE            save file (default: next to the executable, or in the folder chosen in the settings)
   --patches              with --headless: every patch that comes with the program
+  --patch NAME           with --headless: this one (again for others)
   --host                 wait for other players at once, as in the « Link » tab of the settings
   --join ADDRESS         connect to the host at once
   --players N            with --host: begin by itself once there are N players (not for Pokémon)
@@ -94,6 +95,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     let mut save: Option<PathBuf> = None;
     let (mut headless, mut keys, mut interp, mut smooth, mut width, mut series) = (None, Vec::new(), false, false, 240, 0);
     let (mut vulkan, mut every, mut deep, mut clicks, mut patched) = (false, false, false, Vec::new(), false);
+    let mut wanted: Vec<String> = Vec::new();
     let (mut online, mut players) = ((Online::Off, None), 0);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -109,6 +111,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
             "--3d" => deep = true,
             "--every" => every = true,
             "--patches" => patched = true,
+            "--patch" => wanted.push(val()),
             "--series" => series = val().parse().expect("series"),
             "--width" => width = val().parse().expect("width"),
             "--clicks" => for k in val().split(',') {
@@ -126,9 +129,10 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     }
     let mut g = Gba::new(rom, if interp { &[] } else { tables });
     g.set_width(width);
-    if patched {
-        let mut all = patches::list(&patches::game(rom), "");
-        for p in &mut all { p.on = true }
+    if patched || !wanted.is_empty() {
+        let mut all = patches::all(rom, "");
+        for p in &mut all { p.on = patched || wanted.contains(&p.name) }
+        if let Some(w) = wanted.iter().find(|w| all.iter().all(|p| p.name != **w)) { eprintln!("unknown patch: {w}"); std::process::exit(2) }
         patches::update(&mut g, &mut all);
     }
     // Headless runs never touch the player's save unless asked to
@@ -279,7 +283,7 @@ fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str, online:
         String::new()
     });
     let game = patches::game(g.rom);
-    let all = patches::list(&game, &text);
+    let all = patches::all(g.rom, &text);
     settings.set_patches(game, all);
     let shape = SCREENS[settings.screen].2.max(240) as u32;
     let video = sdl.video()?;
