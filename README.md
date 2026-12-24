@@ -12,8 +12,9 @@ Entrée, double clic ou A joue, en compilant d'abord s'il le faut ; F5 ou X met 
 retire un, F8 la vide. Elle attend la fin d'une partie en cours, et s'arrête sous 5 Go libres. « ancien » : `src/` a changé depuis la
 compilation, le jeu marche quand même. En cas d'échec, voir `out/launcher.log`.
 
-**Cadeaux Pokémon** : choisir une ROM « Distribution » dans le lanceur, puis le jeu compilé qui le reçoit. La sauvegarde
-d'avant est copiée à côté (`….avant-cadeau.sav`). *Aura Mew* accepte les jeux français ; *10th Anniversary* veut un jeu
+**Cadeaux Pokémon** : choisir une ROM de distribution dans le lanceur, puis le jeu compilé qui le reçoit. La sauvegarde
+d'avant est copiée à côté (`….avant-cadeau.sav`). *BUUJ - Top 10 (FRE)* fait choisir
+entre dix Pokémon ; *Aura Mew* accepte les jeux français ; *10th Anniversary* veut un jeu
 anglais.
 
 **Jouer à distance** (Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude) : Échap, onglet **Link**. L'un choisit

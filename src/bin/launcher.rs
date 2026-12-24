@@ -1,7 +1,7 @@
 //! Window that lists the games of `roms/`, compiles the chosen one if needed, then starts it.
 use gbasr::{frontend, gift::Gift, print, roms};
 use sdl2::{controller::{Button, GameController}, event::Event, keyboard::Scancode, mouse::MouseButton, pixels::PixelFormatEnum};
-use std::{collections::VecDeque, fs, path::{Path, PathBuf}, process::{Child, Command, Stdio}, time::{Duration, Instant, SystemTime}};
+use std::{io::Read, collections::VecDeque, fs, path::{Path, PathBuf}, process::{Child, Command, Stdio}, time::{Duration, Instant, SystemTime}};
 
 const W: usize = 480;
 const H: usize = 270;
@@ -11,7 +11,7 @@ const TOP: usize = 22;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum State { Ready, Old, Missing }
 
-struct Game { rom: PathBuf, name: String, state: State }
+struct Game { rom: PathBuf, name: String, state: State, gift: bool }
 
 /// A game to compile, then to start if the player asked for it.
 struct Wait { rom: PathBuf, name: String, play: bool }
@@ -50,8 +50,15 @@ fn state(exe: Option<SystemTime>, source: SystemTime) -> State {
     match exe { None => State::Missing, Some(d) if d < source => State::Old, _ => State::Ready }
 }
 /// The cartridges that shops used to give a Pokémon.
-fn is_gift(name: &str) -> bool { roms::matches(name, "distribution") }
-fn can_receive(g: &Game) -> bool { g.state != State::Missing && roms::matches(&g.name, "pok version") && !is_gift(&g.name) }
+/// Programs that send a gift have no title, and one of two codes; the name of the file is not always telling.
+fn is_gift(name: &str, header: &[u8]) -> bool {
+    roms::matches(name, "distribution") || header.len() >= 0xB0 && header[0xA0..0xAC] == [0; 12] && [b"BUUJ", b"AGBJ"].iter().any(|c| header[0xAC..0xB0] == **c)
+}
+fn header(rom: &Path) -> Vec<u8> {
+    let mut h = vec![0; 0xC0];
+    match fs::File::open(rom).and_then(|mut f| f.read_exact(&mut h)) { Ok(()) => h, Err(_) => Vec::new() }
+}
+fn can_receive(g: &Game) -> bool { g.state != State::Missing && roms::matches(&g.name, "pok version") && !g.gift }
 const ROOM: u64 = 5_000_000_000; // never fill the disk more than this: the games also save there
 fn free() -> u64 {
     #[cfg(unix)]
@@ -70,7 +77,7 @@ impl Launcher {
         let source = newest(&Path::new(roms::ROOT).join("src"));
         self.games = roms::list().into_iter().map(|rom| {
             let name = roms::title(&rom);
-            Game { state: state(date(&roms::exe(&roms::folder(&name), &name)), source), rom, name }
+            Game { state: state(date(&roms::exe(&roms::folder(&name), &name)), source), gift: is_gift(&name, &header(&rom)), rom, name }
         }).collect();
         self.games.sort_by_key(|g| g.state == State::Missing); // stable: still alphabetical
         self.at = self.shown().iter().position(|g| Some(&g.name) == selected.as_ref()).unwrap_or(0);
@@ -108,7 +115,7 @@ impl Launcher {
     }
     /// Every game of the list that is not up to date, once confirmed.
     fn add_all(&mut self, sure: bool) {
-        let new: Vec<Wait> = self.shown().iter().filter(|g| g.state != State::Ready && !is_gift(&g.name) && !self.waiting(&g.name))
+        let new: Vec<Wait> = self.shown().iter().filter(|g| g.state != State::Ready && !g.gift && !self.waiting(&g.name))
             .map(|g| Wait { rom: g.rom.clone(), name: g.name.clone(), play: false }).collect();
         if new.is_empty() { self.message = "Rien à ajouter : ces jeux sont prêts ou en attente.".into(); return }
         if sure { self.queue.extend(new); self.message.clear(); return }
@@ -138,7 +145,7 @@ impl Launcher {
     fn enter(&mut self) {
         if let Some(rom) = self.gift.clone() { return if let Some(g) = self.selected() { let (game, name) = (g.rom.clone(), g.name.clone()); self.give(&rom, &game, &name) } }
         match self.selected() {
-            Some(g) if is_gift(&g.name) => { self.gift = Some(g.rom.clone()); self.query.clear(); self.at = 0; self.message.clear() }
+            Some(g) if g.gift => { self.gift = Some(g.rom.clone()); self.query.clear(); self.at = 0; self.message.clear() }
             Some(g) if g.state != State::Missing => { let n = g.name.clone(); self.play(&n) }
             _ => self.add(true),
         }
@@ -254,7 +261,7 @@ impl Launcher {
             }
             _ if !self.message.is_empty() => (self.message.clone(), yellow),
             _ if self.gift.is_some() => ("Entrée: donner le cadeau   Échap: annuler".into(), dark),
-            _ if self.selected().is_some_and(|g| is_gift(&g.name)) => ("Entrée: envoyer ce cadeau à un jeu   Échap: quitter".into(), dark),
+            _ if self.selected().is_some_and(|g| g.gift) => ("Entrée: envoyer ce cadeau à un jeu   Échap: quitter".into(), dark),
             _ => (format!("Entrée: jouer  F5: {}  F6: toute la liste", if old { "mettre à jour" } else { "compiler" }), dark),
         };
         if let Some(j) = &self.job {
@@ -395,7 +402,7 @@ mod tests {
     fn a_game_is_found_and_the_list_stays_on_the_screen() {
         let t = |s| SystemTime::UNIX_EPOCH + Duration::from_secs(s);
         assert_eq!([state(None, t(5)), state(Some(t(4)), t(5)), state(Some(t(5)), t(5))], [State::Missing, State::Old, State::Ready]);
-        let games = (0..50).map(|i| Game { rom: PathBuf::new(), name: format!("Jeu {i} (Europe)"), state: State::Missing }).collect();
+        let games = (0..50).map(|i| Game { rom: PathBuf::new(), name: format!("Jeu {i} (Europe)"), state: State::Missing, gift: false }).collect();
         let mut l = Launcher { games, ..Launcher::default() };
         l.press(Scancode::End);
         assert_eq!((l.at, l.first()), (49, 50 - ROWS));
@@ -408,6 +415,11 @@ mod tests {
         l.press(Scancode::Escape);
         assert_eq!((l.at, l.query.as_str()), (0, ""));
         assert!(!l.press(Scancode::Escape));
+        let mut h = vec![0; 0xC0];
+        h[0xAC..0xB0].copy_from_slice(b"BUUJ");
+        assert!(is_gift("BUUJ - Top 10 (FRE)", &h) && !is_gift("Jeu", &h[..9]));
+        h[0xA0] = b'X';
+        assert!(!is_gift("Jeu", &h));
         // The bar goes on, and never back
         let mut last = 0.0;
         for t in 0..80 {
@@ -442,7 +454,7 @@ mod tests {
         l.at = 0;
         // A gift only goes to compiled games of the same family
         for (name, state) in [("Pokemon - Aura Mew Distribution (Europe)", State::Missing), ("Pokemon - Version Rouge Feu (F)", State::Old), ("Pokemon - Version Rubis (F)", State::Missing)] {
-            l.games.push(Game { rom: "x.gba".into(), name: name.into(), state });
+            l.games.push(Game { rom: "x.gba".into(), name: name.into(), state, gift: is_gift(name, &[]) });
         }
         l.query = "mew".into();
         l.press(Scancode::Return);
