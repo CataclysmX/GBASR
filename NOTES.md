@@ -12,7 +12,8 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 | `src/text.rs` | Textes d'un jeu : recherche dans la ROM, fichier PO, retour dans la ROM avant de compiler |
 | `src/net.rs` | Messages du câble par TCP : l'hôte numérote les invités et relaie ; `TCP=1` pour le banc d'essai de `link.rs` |
 | `src/gift.rs` | Cadeaux : deux consoles sur un câble exact, BIOS du joueur en attente, multiboot ; banc d'essai : `examples/gift.rs` |
-| `src/lobby.rs`, `server/` | Serveur de rencontre : codes amis, page des joueurs, relais. `server/` est à part, sans SDL2 ni Vulkan ; messages décrits en tête de `server/src/lib.rs` |
+| `server/src/seal.rs` | Chiffrement (Noise, bibliothèque `snow`) : NX avec le serveur, clé retenue par le joueur ; NN entre joueurs, à l'intérieur |
+| `src/lobby.rs`, `server/` | Serveur de rencontre : codes amis, page des joueurs, relais. `server/` est à part, sans SDL2 ni Vulkan ; les jeux en prennent `seal.rs` ; messages décrits en tête de `server/src/lib.rs` |
 | `src/link.rs` | Câble link à distance pour les Pokémon de 3e génération ; banc d'essai : `examples/link.rs` |
 | `src/roms.rs` | Liste de `roms/` et place de chaque jeu dans `out/`, pour `recomp` et le lanceur |
 | `src/bin/recomp.rs` | Traduit la ROM en Rust et la compile dans `out/<jeu>/` |

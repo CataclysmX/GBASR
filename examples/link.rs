@@ -7,7 +7,7 @@
 //!   N KEY KEY*COUNT ...     player N presses keys for 8 frames each, then waits 16; WAIT is 60 frames
 //!   sync                    wait until everybody is done
 //!   shot FILE.ppm           picture of all the players side by side
-use gbasr::{link::{Link, Message}, lobby::Lobby, net::Net, Gba};
+use gbasr::{link::{Link, Message}, lobby::{Known, Lobby}, net::Net, Gba};
 use std::collections::VecDeque;
 
 const KEYS: [&str; 10] = ["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"];
@@ -52,11 +52,11 @@ fn main() {
                 let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { match &all[0].lobby {
                     Some((server, l)) => {
                         let code = loop { if let Some(c) = l.text().strip_prefix("Code ami : ") { break c.to_string() } std::thread::sleep(std::time::Duration::from_millis(20)) };
-                        Net::join(&code, server, &g)
+                        Net::join(&code, server, &Known::default(), &g)
                     }
-                    None => Net::join("127.0.0.1:47421", "", &g),
+                    None => Net::join("127.0.0.1:47421", "", &Known::default(), &g),
                 } });
-                let lobby = std::env::var("SERVER").ok().filter(|_| all.is_empty()).map(|s| (s.clone(), Lobby::new(s, Lobby::state(true, true, 1, "Banc", "Essai"))));
+                let lobby = std::env::var("SERVER").ok().filter(|_| all.is_empty()).map(|s| (s.clone(), Lobby::new(s, Known::default(), Lobby::state(true, true, 1, "Banc", "Essai"))));
                 if net.is_none() { g.link = Some(Link::new(all.len())) }
                 all.push(Player { rom, lobby, patches: Vec::new(), net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
             }

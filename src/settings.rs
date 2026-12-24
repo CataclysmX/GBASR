@@ -65,6 +65,9 @@ pub struct Settings {
     pub address: String,
     /// Where players meet, see `lobby.rs`. Nothing: only direct connections.
     pub server: String,
+    pub known: crate::lobby::Known,
+    /// What the file has of it.
+    kept: String,
     /// Shown on the page of the server, under this name.
     pub seen: bool,
     pub name: String,
@@ -119,7 +122,7 @@ impl Default for Settings {
         use Button as P;
         use Scancode::*;
         Settings {
-            online: Online::Off, address: String::new(), server: crate::lobby::SERVER.into(), seen: false, name: String::new(), online_text: String::new(), can_wait: false, begin: false, players: 0,
+            online: Online::Off, address: String::new(), server: crate::lobby::SERVER.into(), known: Default::default(), kept: String::new(), seen: false, name: String::new(), online_text: String::new(), can_wait: false, begin: false, players: 0,
             volume: 25, screen: 0, full: false, smooth: 0, info: false, gba_colors: false, filter: 0, trail: false, vulkan: false, deep: false, clouds: true, patches: Vec::new(), game: String::new(), chosen: BTreeMap::new(), mouse: false, saves: String::new(), clock: Clock::default(), has_clock: true,
             keys: [X, Z, Backspace, Return, Right, Left, Up, Down, S, A, Tab],
             pad: [P::A, P::B, P::Back, P::Start, P::DPadRight, P::DPadLeft, P::DPadUp, P::DPadDown, P::RightShoulder, P::LeftShoulder, P::Y],
@@ -157,6 +160,7 @@ impl Settings {
                 "CLOCK_OFFSET" => if let Ok(v) = val.parse::<i64>() { self.clock.offset = v.rem_euclid(24 * 60) },
                 "ADDRESS" => self.address = val.to_string(),
                 "SERVER" => self.server = val.to_string(),
+                "SERVER_KEY" => { self.kept = val.to_string(); *self.known.lock().unwrap() = self.kept.clone() }
                 "SEEN" => self.seen = val == "1",
                 "NAME" => self.name = val.chars().take(16).collect(),
                 "SAVES" => self.saves = val.to_string(),
@@ -182,8 +186,8 @@ impl Settings {
         let patches: String = self.chosen.iter().map(|(game, names)| format!("PATCHES_{game}={names}\n")).collect();
         let keys: String = KEYS.iter().zip(&self.keys).map(|(k, s)| format!("{}={}\n", k.0, s.name())).collect();
         let pad: String = KEYS.iter().zip(&self.pad).map(|(k, b)| format!("PAD_{}={}\n", k.0, b.string())).collect();
-        format!("VOLUME={}\nSCREEN={}\nFULLSCREEN={}\nSMOOTH={}\nINFO={}\nGBA_COLORS={}\nFILTER={}\nRENDER={}\nCLOCK={}\nCLOCK_OFFSET={}\nADDRESS={}\nSERVER={}\nSEEN={}\nNAME={}\nSAVES={}\nTRAIL={}\nCLOUDS={}\nMOUSE={}\n{keys}{pad}{patches}",
-            self.volume, SCREENS[self.screen].0, self.full as u8, self.smooth, self.info as u8, self.gba_colors as u8, FILTERS[self.filter].0, ["SDL2", "VULKAN", "3D"][self.render()], CLOCKS[self.clock.mode].0, self.clock.offset, self.address, self.server, self.seen as u8, self.name, self.saves, self.trail as u8, self.clouds as u8, self.mouse as u8)
+        format!("VOLUME={}\nSCREEN={}\nFULLSCREEN={}\nSMOOTH={}\nINFO={}\nGBA_COLORS={}\nFILTER={}\nRENDER={}\nCLOCK={}\nCLOCK_OFFSET={}\nADDRESS={}\nSERVER={}\nSERVER_KEY={}\nSEEN={}\nNAME={}\nSAVES={}\nTRAIL={}\nCLOUDS={}\nMOUSE={}\n{keys}{pad}{patches}",
+            self.volume, SCREENS[self.screen].0, self.full as u8, self.smooth, self.info as u8, self.gba_colors as u8, FILTERS[self.filter].0, ["SDL2", "VULKAN", "3D"][self.render()], CLOCKS[self.clock.mode].0, self.clock.offset, self.address, self.server, self.known.lock().unwrap(), self.seen as u8, self.name, self.saves, self.trail as u8, self.clouds as u8, self.mouse as u8)
     }
     /// Clouds need to know what is on the screen: not for pictures that are made between two others.
     pub fn clouds_can(&self) -> bool { self.deep || self.smooth != 0 && self.smooth != FRAMEGEN }
@@ -198,6 +202,11 @@ impl Settings {
         p.on = !p.on;
         let names: Vec<&str> = self.patches.iter().filter(|p| p.on).map(|p| p.name.as_str()).collect();
         self.chosen.insert(self.game.clone(), names.join("|"));
+    }
+    /// Writes the key of the server the first time that it is seen.
+    pub fn keep_key(&mut self) {
+        let now = self.known.lock().unwrap().clone();
+        if now != self.kept { self.kept = now; self.save() }
     }
     pub fn save(&self) {
         let Some(p) = &self.path else { return };

@@ -41,8 +41,11 @@ touche F9 du lanceur, qui l'arrête en se fermant (ou `cd server && cargo run --
 - Sans serveur : donner son adresse au lieu du code. Par Internet, l'hôte doit alors ouvrir le port TCP 47420 sur sa box et
   donner son adresse publique.
 
-La sauvegarde d'avant la dernière connexion est dans `….avant-link.sav`. Pas d'accélération pendant que le jeu se sert du câble. La connexion n'est pas chiffrée : n'héberger
-que pour des gens de confiance. Au lancement du jeu : `--host`, `--join CODE` ou `--join ADRESSE`.
+La sauvegarde d'avant la dernière connexion est dans `….avant-link.sav`. Pas d'accélération pendant que le jeu se sert du câble. Tout est chiffré, avec le serveur
+et de joueur à joueur : le serveur relaie sans pouvoir lire en passant. Le jeu retient la clé du serveur (`SERVER_KEY` des
+paramètres) et refuse un serveur qui en a changé ; s'il a vraiment été réinstallé, effacer cette ligne, ou remettre l'ancien
+fichier `~/.local/share/gbasr-server/key`. En connexion directe par adresse, personne ne peut écouter, mais rien ne prouve qui
+répond : n'héberger que pour des gens de confiance. Au lancement du jeu : `--host`, `--join CODE` ou `--join ADRESSE`.
 
 - *Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude* : chacun joue de son côté, puis va au Club Link à l'étage d'un
   Centre Pokémon ; l'hôte confirme.

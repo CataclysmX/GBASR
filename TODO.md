@@ -34,8 +34,8 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
          Kart et Puyo Pop. Restent : « Single-Pak », mode normal 8/32 bits, plus de jeux, deux PC de marques différentes ;
       4. fait : connexion directe par IP et port (`src/net.rs`, onglet Link). À essayer entre deux PC ;
       5. fait : serveur et page des joueurs (`server/`), codes amis, relais sans port à ouvrir ; échange Pokémon réussi à travers
-         lui, sur un seul PC. Restent : l'installer sur le serveur de l'utilisateur (HTTPS pour la page, liaison chiffrée
-         pour les jeux) et l'adresse du serveur dans le menu ;
+         lui, sur un seul PC. Restent : l'installer sur le serveur de l'utilisateur (HTTPS pour la page, par exemple
+         avec Caddy devant ; les jeux sont déjà chiffrés) et l'adresse du serveur dans le menu ;
       6. copie de la sauvegarde avant chaque partie, accélération bloquée pendant la liaison.
 - [ ] **Cadeaux Pokémon** : fait (24/12/2026) dans le lanceur. Restent : réussir avec Émeraude (la sauvegarde d'essai n'est pas
       assez avancée) et Saphir (pas de sauvegarde) ; le vrai câble de `src/gift.rs` n'a que le mode à plusieurs consoles.

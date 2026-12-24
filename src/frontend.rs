@@ -596,9 +596,10 @@ fn restore(g: &mut Gba, save: &Path, name: &str) -> Result<(), String> {
 }
 
 fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(Online, Net)>, lobby: &mut Option<Lobby>, game: &str) {
+    settings.keep_key();
     if settings.online != net.as_ref().map_or(Online::Off, |n| n.0) {
         if net.take().is_some() { g.plug(None); settings.online_text.clear() }
-        let new = match settings.online { Online::Off => { meet(settings, net, lobby, game); return } Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address, &settings.server, g)) };
+        let new = match settings.online { Online::Off => { meet(settings, net, lobby, game); return } Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address, &settings.server, &settings.known, g)) };
         // A trade writes in both saves: the one from before stays
         store_save(save, g);
         let copy = if save.exists() { fs::copy(save, save.with_extension("avant-link.sav")).map(|_| ()) } else { Ok(()) };
@@ -621,7 +622,7 @@ fn meet(settings: &mut Settings, net: &mut Option<(Online, Net)>, lobby: &mut Op
     let mut host = net.as_mut().filter(|n| n.0 == Online::Host).map(|n| &mut n.1);
     if settings.server.is_empty() || host.is_none() && !settings.seen { *lobby = None; return }
     let state = Lobby::state(settings.seen, host.as_ref().is_some_and(|n| n.open()), host.as_ref().map_or(1, |n| n.count()), &settings.name, game);
-    let l = lobby.get_or_insert_with(|| Lobby::new(settings.server.clone(), state.clone()));
+    let l = lobby.get_or_insert_with(|| Lobby::new(settings.server.clone(), settings.known.clone(), state.clone()));
     let guests = l.tick(state);
     if let Some(n) = &mut host {
         for s in guests { n.welcome(s) }

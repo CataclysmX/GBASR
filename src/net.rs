@@ -1,11 +1,12 @@
 //! Direct connection between players: the messages of the link cable over TCP. The host gives each guest a number, and
-//! hands on what each one sends. Everything that comes from the network is of a fixed size and checked.
-use crate::{group::{Begin, Group, Info}, link::{Link, Message, PLAYERS}, lobby, Gba};
+//! hands on what each one sends. After the greeting, everything is encrypted (`server/src/seal.rs`). Everything that comes from the network is of a fixed size and checked.
+use crate::{group::{Begin, Group, Info}, link::{Link, Message, PLAYERS}, lobby::{self, Known}, Gba};
+use gbasr_server::seal::{self, Way};
 use std::{collections::BTreeMap, io::{Read, Write}, net::{Shutdown, TcpListener, TcpStream, UdpSocket}, sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender}, thread, time::{Duration, Instant}};
 
 pub const PORT: u16 = 47_420;
 /// The last byte changes with the messages, the one before says how the players are linked.
-fn greeting(group: bool) -> [u8; 8] { [b'G', b'B', b'A', b'S', b'R', 0, group as u8, 2] }
+fn greeting(group: bool) -> [u8; 8] { [b'G', b'B', b'A', b'S', b'R', 0, group as u8, 3] }
 const SILENCE: Duration = Duration::from_secs(10); // nothing for so long: the other one is gone
 const PING: u8 = 0;
 
@@ -39,7 +40,8 @@ impl Message {
     }
 }
 
-enum Event { Ready(TcpStream, u8, u16), Got(Packet), Gone(String) }
+type Exit = (Box<dyn Write + Send>, TcpStream);
+enum Event { Ready(Exit, u8, u16), Got(Packet), Gone(String) }
 
 struct Peer { key: u32, id: u8, info: Option<Info>, trip: u32, out: SyncSender<Vec<u8>>, stream: TcpStream }
 impl Drop for Peer { fn drop(&mut self) { let _ = self.stream.shutdown(Shutdown::Both); } }
@@ -113,8 +115,8 @@ fn own_address() -> String {
     UdpSocket::bind("0.0.0.0:0").and_then(|s| { s.connect("192.0.2.1:9")?; s.local_addr() }).map_or("127.0.0.1".into(), |a| a.ip().to_string())
 }
 
-fn send(s: &mut TcpStream, b: &[u8]) -> std::io::Result<()> { s.write_all(b) }
-fn hello(s: &mut TcpStream, group: bool) -> std::io::Result<()> {
+fn send(s: &mut impl Write, b: &[u8]) -> std::io::Result<()> { s.write_all(b) }
+fn hello(s: &mut impl Read, group: bool) -> std::io::Result<()> {
     let mut b = [0; 8];
     s.read_exact(&mut b)?;
     let mine = greeting(group);
@@ -122,7 +124,7 @@ fn hello(s: &mut TcpStream, group: bool) -> std::io::Result<()> {
     if b != mine { return Err(std::io::Error::other("L'hôte joue à autre chose.")) }
     Ok(())
 }
-fn listen(mut s: TcpStream, key: u32, tell: &Sender<(u32, Event)>) -> std::io::Result<()> {
+fn listen(mut s: impl Read, key: u32, tell: &Sender<(u32, Event)>) -> std::io::Result<()> {
     loop { if let Some(m) = Packet::read(&mut s)? { if tell.send((key, Event::Got(m))).is_err() { return Ok(()) } } }
 }
 
@@ -140,29 +142,30 @@ impl Net {
         Ok(Net::new(Some(l), String::new(), group))
     }
     /// `address`: a name or an IP, with or without `:port`, or a friend code for this `server`.
-    pub fn join(address: &str, server: &str, g: &Gba) -> Net {
+    pub fn join(address: &str, server: &str, known: &Known, g: &Gba) -> Net {
         let group = !can(g.rom);
         let net = Net::new(None, "Connexion...".into(), group);
-        let (tell, address, server) = (net.tell.clone(), address.trim().to_string(), server.to_string());
+        let (tell, address, server, known) = (net.tell.clone(), address.trim().to_string(), server.to_string(), known.clone());
         thread::spawn(move || {
             let run = || -> std::io::Result<()> {
                 use std::net::ToSocketAddrs;
-                let talk = |mut s: TcpStream| -> std::io::Result<()> {
-                    s.set_read_timeout(Some(SILENCE))?;
-                    send(&mut s, &greeting(group))?;
-                    hello(&mut s, group)?;
+                let talk = |mut s: Way| -> std::io::Result<()> {
+                    s.s.set_read_timeout(Some(SILENCE))?;
+                    send(&mut s.w, &greeting(group))?;
+                    hello(&mut s.r, group)?;
+                    let mut s = seal::to_player(s, &greeting(group), true)?;
                     let mut b = [0; 3];
-                    s.read_exact(&mut b)?;
+                    s.r.read_exact(&mut b)?;
                     // Given up in the meantime
-                    if tell.send((0, Event::Ready(s.try_clone()?, b[0], u16::from_le_bytes([b[1], b[2]])))).is_err() { return Ok(()) }
-                    listen(s, 0, &tell)
+                    if tell.send((0, Event::Ready((s.w, s.s), b[0], u16::from_le_bytes([b[1], b[2]])))).is_err() { return Ok(()) }
+                    listen(s.r, 0, &tell)
                 };
-                if let Some(c) = lobby::code(&address) { return talk(lobby::join(&server, c)?) }
+                if let Some(c) = lobby::code(&address) { return talk(lobby::join(&server, &known, c)?) }
                 let all: Vec<_> = address.to_socket_addrs().or_else(|_| (address.trim_matches(['[', ']']), PORT).to_socket_addrs()).map_err(|_| std::io::Error::other("Adresse introuvable."))?.collect();
                 let mut last = std::io::Error::other("Adresse introuvable.");
                 for a in all {
                     let s = match TcpStream::connect_timeout(&a, Duration::from_secs(5)) { Ok(s) => s, Err(e) => { last = e; continue } };
-                    return talk(s);
+                    return talk(Way::plain(s)?);
                 }
                 Err(last)
             };
@@ -177,36 +180,34 @@ impl Net {
         });
         net
     }
-    fn add(&mut self, key: u32, id: u8, stream: TcpStream) -> std::io::Result<()> {
-        stream.set_nodelay(true)?;
+    fn add(&mut self, key: u32, id: u8, (mut w, stream): Exit) -> std::io::Result<()> {
         stream.set_write_timeout(Some(SILENCE))?;
-        let mut s = stream.try_clone()?;
+        let s = stream.try_clone()?;
         let (out, todo) = sync_channel::<Vec<u8>>(4096);
-        thread::spawn(move || for b in todo { if send(&mut s, &b).is_err() { let _ = s.shutdown(Shutdown::Both); return } });
+        thread::spawn(move || for b in todo { if send(&mut w, &b).is_err() { let _ = s.shutdown(Shutdown::Both); return } });
         self.peers.push(Peer { key, id, info: None, trip: u32::MAX, out, stream });
         Ok(())
     }
     fn accept(&mut self) {
-        while let Some(Ok((s, _))) = self.listener.as_ref().map(|l| l.accept()) { self.welcome(s) }
+        while let Some(Ok((s, _))) = self.listener.as_ref().map(|l| l.accept()) { if s.set_nonblocking(false).is_ok() { if let Ok(w) = Way::plain(s) { self.welcome(w) } } }
     }
     /// Somebody who wants to play here, through the port or the server.
-    pub fn welcome(&mut self, mut s: TcpStream) {
+    pub fn welcome(&mut self, mut s: Way) {
         if self.pending + self.peers.len() >= 8 { return }
         self.pending += 1;
         self.keys += 1;
         let (key, tell, group) = (self.keys, self.tell.clone(), self.group);
         thread::spawn(move || {
-            let mut run = || -> std::io::Result<TcpStream> {
-                s.set_nonblocking(false)?;
-                s.set_read_timeout(Some(SILENCE))?;
+            let run = || -> std::io::Result<Way> {
+                s.s.set_read_timeout(Some(SILENCE))?;
                 // Whatever it plays, it gets an answer that says why
-                let known = hello(&mut s, group);
-                if known.is_err() { let _ = send(&mut s, &greeting(group)); }
+                let known = hello(&mut s.r, group);
+                let _ = send(&mut s.w, &greeting(group));
                 known?;
-                s.try_clone()
+                seal::to_player(s, &greeting(group), false)
             };
             match run() {
-                Ok(c) => { let _ = tell.send((key, Event::Ready(c, 0, 0))); let _ = listen(s, key, &tell); let _ = tell.send((key, Event::Gone(String::new()))); }
+                Ok(c) => { let _ = tell.send((key, Event::Ready((c.w, c.s), 0, 0))); let _ = listen(c.r, key, &tell); let _ = tell.send((key, Event::Gone(String::new()))); }
                 Err(_) => { let _ = tell.send((key, Event::Gone("refused".into()))); }
             }
         });
@@ -238,12 +239,11 @@ impl Net {
                 Event::Ready(mut s, ..) => {
                     self.pending -= 1;
                     let id = (1..PLAYERS as u8).find(|i| self.delay.is_none() && self.peers.iter().all(|p| p.id != *i)).unwrap_or(0);
-                    let mut b = greeting(self.group).to_vec();
-                    b.push(id);
+                    let mut b = vec![id];
                     b.extend(g.link.as_ref().map_or(0, |l| l.round()).to_le_bytes());
                     for m in g.link.iter().flat_map(|l| l.known()) { b.extend(m.write()) }
-                    let _ = s.set_write_timeout(Some(SILENCE));
-                    if send(&mut s, &b).is_err() || id == 0 { let _ = s.shutdown(Shutdown::Both); continue }
+                    let _ = s.1.set_write_timeout(Some(SILENCE));
+                    if send(&mut s.0, &b).is_err() || id == 0 { let _ = s.1.shutdown(Shutdown::Both); continue }
                     let _ = self.add(key, id, s);
                 }
                 Event::Got(p) => {
@@ -402,7 +402,8 @@ mod tests {
     fn a_friend_code_leads_to_the_host_through_the_server() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let server = l.local_addr().unwrap().to_string();
-        thread::spawn(move || gbasr_server::serve(l));
+        thread::spawn(move || gbasr_server::serve(l, seal::keys().0));
+        let known = Known::default();
         let mut rom = vec![0; 0x200];
         rom[0xAC..0xB0].copy_from_slice(b"BPRF");
         let rom: &'static [u8] = rom.leak();
@@ -410,11 +411,11 @@ mod tests {
         let host = Net::host(0, &mut g).unwrap();
         let state = |seen| lobby::Lobby::state(seen, true, 1, "Ari", "Rouge Feu");
         assert_eq!(state(false), [2, 1, 0, 0]);
-        let mut lobby = lobby::Lobby::new(server.clone(), state(true));
-        let code = (0..300).find_map(|_| { thread::sleep(Duration::from_millis(10)); lobby.text().strip_prefix("Code ami : ").map(String::from) }).unwrap();
+        let mut lobby = lobby::Lobby::new(server.clone(), known.clone(), state(true));
+        let code = (0..1000).find_map(|_| { thread::sleep(Duration::from_millis(10)); lobby.text().strip_prefix("Code ami : ").map(String::from) }).unwrap_or_else(|| panic!("{}", lobby.text()));
         let mut all = vec![(host, g)];
-        for code in [&code, "222222"] { all.push((Net::join(code, &server, &all[0].1), Gba::new(rom, &[]))) }
-        for _ in 0..400 {
+        for code in [&code, "222222"] { all.push((Net::join(code, &server, &known, &all[0].1), Gba::new(rom, &[]))) }
+        for _ in 0..2000 {
             for s in lobby.tick(state(true)) { all[0].0.welcome(s) }
             for (n, g) in &mut all { n.exchange(g); }
             if all[1].1.link.is_some() && all[2].0.status.starts_with("Aucune partie") { return }
@@ -438,7 +439,7 @@ mod tests {
         let mut all = vec![(host, g)];
         let mut stranger = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stranger.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
-        for _ in 0..2 { all.push((Net::join(&format!("127.0.0.1:{port}"), "", &all[0].1), Gba::new(rom, &[]))) }
+        for _ in 0..2 { all.push((Net::join(&format!("127.0.0.1:{port}"), "", &Known::default(), &all[0].1), Gba::new(rom, &[]))) }
         // The guests learn what the host already shows, and what the other guest shows
         wait(&mut all, |a| a[0].0.peers.len() == 2 && a[1..].iter().all(|x| x.1.link.as_ref().is_some_and(|l| l.known().len() == 1)));
         assert_eq!(all[0].0.pending, 0);

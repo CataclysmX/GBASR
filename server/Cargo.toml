@@ -6,3 +6,6 @@ description = "Meeting point of the players of GBASR: list, friend codes, relay"
 
 # On its own: no SDL2 nor Vulkan on a server
 [workspace]
+
+[dependencies]
+snow = "0.10.3"
