@@ -5,6 +5,7 @@
     ./target/release/recomp                    # choisir dans la liste des jeux de roms/
     ./target/release/recomp --run "metroid fusion"   # chercher par nom, compiler et lancer
     ./target/release/recomp --run chemin/jeu.gba
+    ./target/release/recomp --windows "mario kart"   # un .exe pour Windows, dans le même dossier out/<jeu>/
 
 Le **lanceur** liste les ROM de `roms/` (sous-dossiers compris), les jeux déjà compilés en premier. Taper cherche par nom ;
 Entrée, double clic ou A joue, en compilant d'abord s'il le faut ; F5 ou X met le jeu dans la file de compilation. F6 ou Y

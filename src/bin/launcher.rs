@@ -1,4 +1,5 @@
 //! Window that lists the games of `roms/`, compiles the chosen one if needed, then starts it.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 use gbasr::{frontend, gift::Gift, print, roms, text};
 use sdl2::{controller::{Button, GameController}, event::Event, keyboard::Scancode, mouse::MouseButton, pixels::PixelFormatEnum};
 use std::{io::Read, collections::VecDeque, fs, path::{Path, PathBuf}, process::{Child, Command, Stdio}, time::{Duration, Instant, SystemTime}};
@@ -77,6 +78,14 @@ fn free() -> u64 {
         let mut s = std::mem::zeroed();
         let path = std::ffi::CString::new(roms::ROOT).expect("path");
         if libc::statvfs(path.as_ptr(), &mut s) == 0 { return s.f_bavail as u64 * s.f_frsize as u64 }
+    }
+    #[cfg(windows)]
+    {
+        extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, all_free: *mut u64) -> i32; }
+        let dir: Vec<u16> = roms::ROOT.encode_utf16().chain([0]).collect();
+        let mut free = 0;
+        // SAFETY: a text that ends with 0, and a place for the answer; the others may be null
+        if unsafe { GetDiskFreeSpaceExW(dir.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0 { return free }
     }
     u64::MAX
 }

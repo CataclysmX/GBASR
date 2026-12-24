@@ -224,7 +224,10 @@ pub struct Panel { tab: usize, row: usize, waiting: bool,
 fn pick_folder() -> Option<Child> {
     let run = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().ok();
     let title = "Dossier des sauvegardes";
-    // shortcut: Linux only; elsewhere, SAVES= in the settings file
+    if cfg!(windows) {
+        let script = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }}");
+        return run(Command::new("powershell").args(["-NoProfile", "-STA", "-Command", &script]));
+    }
     run(Command::new("kdialog").args(["--title", title, "--getexistingdirectory"]))
         .or_else(|| run(Command::new("zenity").args(["--file-selection", "--directory", "--title", title])))
 }
@@ -487,6 +490,7 @@ pub fn print(fb: &mut [u16], width: usize, x: usize, y: usize, text: &str, color
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     #[test]
     fn folder_of_the_saves_comes_from_the_chooser() {
         let (mut p, mut s) = (Panel { tab: 2, row: 5, ..Panel::default() }, Settings::default());

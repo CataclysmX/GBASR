@@ -132,7 +132,8 @@ impl Net {
         Net { listener, peers: Vec::new(), pending: 0, keys: 0, tell, events, pinged: Instant::now(), since: Instant::now(), group, delay: None, checks: BTreeMap::new(), begin: false, status }
     }
     pub fn host(port: u16, g: &mut Gba) -> Result<Net, String> {
-        let l = TcpListener::bind(("::", port)).or_else(|_| TcpListener::bind(("0.0.0.0", port))).map_err(|e| format!("Port {port} : {e}"))?;
+        // shortcut: on Windows « :: » refuses IPv4, so guests need IPv4 there; two listeners if somebody only has IPv6
+        let l = TcpListener::bind((if cfg!(windows) { "0.0.0.0" } else { "::" }, port)).or_else(|_| TcpListener::bind(("0.0.0.0", port))).map_err(|e| format!("Port {port} : {e}"))?;
         l.set_nonblocking(true).map_err(|e| e.to_string())?;
         let group = !can(g.rom);
         if !group { g.plug(Some(Link::new(0))) }

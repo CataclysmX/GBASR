@@ -10,6 +10,10 @@ libc = "0.2"
 font8x8 = "0.3"
 ash = "0.38"
 
+# Inside the program: nothing to install beside it. Needs cmake
+[target.'cfg(windows)'.dependencies]
+sdl2 = { version = "0.37", features = ["bundled", "static-link"] }
+
 [dev-dependencies]
 gbasr-server = { path = "server" }
 

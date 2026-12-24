@@ -23,16 +23,9 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
 - [ ] **Lissage.** Restent par étapes : l'aiguille d'horloge presque horizontale, la pixellisation et le quadrillage des
       entrées en combat, les dessins de plus de 32x32, les tuiles animées de 256 couleurs. La génération d'images (`src/flow.rs`) laisse sans mouvement ce
       qu'elle ne reconnaît pas.
-- [ ] **Windows** (demandé le 24/12/2026) : les jeux, `recomp` et le lanceur. `cargo check --target x86_64-pc-windows-gnu`
-      ne trouve qu'une erreur dans la bibliothèque (la suite n'est pas vérifiée) : `localtime_r` (`src/cart.rs`), qui est
-      `localtime_s` sous Windows, arguments inversés. À prévoir aussi :
-      1. `recomp` : cible au choix (Windows depuis Linux), nom en `.exe`, chemins `\\?\` de `canonicalize` ;
-      2. SDL2 : la lier dans l'exécutable ou poser `SDL2.dll` à côté ;
-      3. choix du dossier des sauvegardes (`src/settings.rs`) : `kdialog` et `zenity` n'existent pas là-bas ;
-      4. compiler un jeu sous Windows demande Rust et un éditeur de liens : le lanceur doit le dire s'ils manquent ;
-      5. essais : `wine` pour démarrer, puis un vrai PC pour Vulkan, le son et la manette.
-      Le lanceur et le multijoueur s'écrivent dès le départ sans rien de propre à Linux (liaison par TCP local, pas de
-      socket Unix).
+- [ ] **Windows** : fait (24/12/2026) sous Wine : jeux, `recomp --windows` depuis Linux, fenêtre, Vulkan, partie à distance entre
+      Linux et Windows. Restent, sur un vrai Windows : `recomp` et le lanceur (Rust, mingw et cmake à installer ; le lanceur doit
+      le dire s'ils manquent ; chemins `\\?\` de `canonicalize`), choix du dossier des sauvegardes, son et manettes, hôte en IPv6.
 - [ ] **Multijoueur à distance** (choix du 24/12/2026). Uniquement à distance, Pokémon d'abord, jusqu'à 4
       joueurs (maximum du câble link), toutes les langues ensemble si le jeu le permet.
       1. fait : câble Pokémon qui supporte le délai (`src/link.rs`), échange réussi entre deux Rouge Feu sur le banc d'essai ;

@@ -1,0 +1,4 @@
+# SDL2 is compiled with the Windows program: it is older than cmake 4 and gcc 15
+[env]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+CFLAGS_x86_64_pc_windows_gnu = "-std=gnu17"

@@ -272,10 +272,12 @@ fn bl_target(hi: u32, lo: u32, pc: u32) -> u32 {
     pc.wrapping_add(4).wrapping_add(up).wrapping_add((lo & 0x7FF) * 2)
 }
 
-const USAGE: &str = "usage: recomp [--run | --texts] [GAME] [OUTDIR]
+const WINDOWS: &str = "x86_64-pc-windows-gnu";
+const USAGE: &str = "usage: recomp [--run | --texts] [--windows] [GAME] [OUTDIR]
   GAME    a .gba file, or words to look for in the names of roms/ (nothing: choose from the list)
   OUTDIR  default: out/<name of the game>/
   --run   start the game once compiled
+  --windows  make a program for Windows (from Linux: needs mingw-w64, cmake and `rustup target add x86_64-pc-windows-gnu`)
   --texts write its texts in OUTDIR/textes.po, to translate them, and do not compile. The next compilation uses them";
 
 /// Narrows the list of ROMs down to one, asking the player as long as several remain.
@@ -298,6 +300,7 @@ fn choose(mut query: String) -> PathBuf {
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let start = args.iter().position(|a| a == "--run").map(|i| args.remove(i)).is_some();
+    let windows = args.iter().position(|a| a == "--windows").map(|i| args.remove(i)).is_some() && !cfg!(windows);
     let texts = args.iter().position(|a| a == "--texts").map(|i| args.remove(i)).is_some();
     if args.len() > 2 || args.iter().any(|a| a.starts_with('-')) { eprintln!("{USAGE}"); std::process::exit(2) }
     let game = args.first().cloned().unwrap_or_default();
@@ -374,7 +377,7 @@ fn main() {
     write("Cargo.lock", &fs::read(Path::new(ROOT).join("Cargo.lock")).unwrap_or_default());
     let save = rom_path.with_extension("sav");
     write("src/main.rs", format!(
-        "fn main() {{\n    gbasr::frontend::run(include_bytes!(\"../rom.gba\"), &[{}], {:?}, {:?});\n}}\n",
+        "#![cfg_attr(windows, windows_subsystem = \"windows\")]\nfn main() {{\n    gbasr::frontend::run(include_bytes!(\"../rom.gba\"), &[{}], {:?}, {:?});\n}}\n",
         parts(&|p| format!("part{p}::TABLE, ")), save.to_str().expect("UTF-8 path"), out.join("misses.txt").to_str().expect("UTF-8 path")).as_bytes());
     // For tests, `BENCH=examples/link.rs`: this program with the compiled game (every player must have the same)
     if let Some(f) = std::env::var_os("BENCH") {
@@ -383,11 +386,14 @@ fn main() {
     }
     write("rom.gba", &r.rom);
     let ok = |c: &mut Command| c.status().unwrap_or_else(|e| panic!("{c:?}: {e}")).success();
-    if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(build.join("Cargo.toml")).arg("--target-dir").arg(&shared)) { std::process::exit(1) }
-    let exe = roms::exe(&out, &name);
+    if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(std::path::absolute(build.join("Cargo.toml")).expect("path")).arg("--target-dir").arg(&shared)
+        .args(if windows { &["--target", WINDOWS][..] } else { &[] })
+        .current_dir(ROOT)) { // for .cargo/config.toml
+        std::process::exit(1) }
+    let (exe, made) = if windows { (out.join(format!("{name}.exe")), shared.join(WINDOWS).join("release/game.exe")) } else { (roms::exe(&out, &name), roms::exe(&shared.join("release"), "game")) };
     // Copied, then renamed: the old one may be running
     let new = build.join("game");
-    fs::copy(roms::exe(&shared.join("release"), "game"), &new).and_then(|_| fs::rename(&new, &exe)).expect("name the executable");
+    fs::copy(made, &new).and_then(|_| fs::rename(&new, &exe)).expect("name the executable");
     drop(lock);
     if let Err(e) = fs::remove_dir_all(&build) { eprintln!("cannot delete {}: {e}", build.display()) }
     println!("{}", exe.display());

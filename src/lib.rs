@@ -32,3 +32,8 @@ pub use settings::print;
 
 /// Recompiled entry point; bit 0 of the address is set for Thumb.
 pub type Entry = (u32, fn(&mut Gba));
+
+// SDL2 needs it on Windows and does not say so
+#[cfg(windows)]
+#[link(name = "advapi32")]
+extern "system" {}

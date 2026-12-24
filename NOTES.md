@@ -27,6 +27,10 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 
 ## À savoir
 
+- **Windows.** Compilé depuis Linux : `recomp --windows` (mingw-w64, cmake, `rustup target add x86_64-pc-windows-gnu`). SDL2 est
+  dans le programme ; `.cargo/config.toml` le fait compiler par les outils récents. Tests sous Wine, avec un `WINEPREFIX` à part :
+  `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-ladvapi32"
+  cargo test --release --lib --target x86_64-pc-windows-gnu`. `SDL_VIDEODRIVER=dummy` n'y ouvre pas de fenêtre.
 - **Bit 13 de BGxCNT.** Il ne sert à rien pour un fond de texte ; `Halves::control` y note « ce fond continue dans les marges »
   (détail dans son commentaire). Un fond de 256 points ne continue qu'après 16 points de défilement sans réécriture, et
   jamais si un sol (plus de 48 lignes, ou réécrit en défilant) s'arrête au bord : Sonic garde donc le halo.

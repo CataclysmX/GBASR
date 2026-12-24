@@ -101,13 +101,11 @@ impl Default for Clock {
 }
 impl Clock {
     fn date(&self) -> libc::tm {
-        // SAFETY: both pointers are valid during the call
-        if let Some(t) = self.fixed { return unsafe { let mut tm = std::mem::zeroed(); libc::gmtime_r(&(t as libc::time_t), &mut tm); tm } }
+        if let Some(t) = self.fixed { return broken_down(t, true) }
         local(self.time())
     }
     /// What `fixed` must be to show the time of this clock.
-    // SAFETY: the pointer is valid during the call
-    pub fn shown(&self) -> i64 { unsafe { libc::timegm(&mut self.date()) as i64 } }
+    pub fn shown(&self) -> i64 { seconds(&self.date()) }
     /// Seconds since 1970.
     fn time(&self) -> i64 {
         match self.mode {
@@ -126,9 +124,25 @@ impl Clock {
 }
 
 fn real_time() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
-fn local(t: i64) -> libc::tm {
+fn local(t: i64) -> libc::tm { broken_down(t, false) }
+fn broken_down(t: i64, utc: bool) -> libc::tm {
+    let t = t as libc::time_t;
     // SAFETY: both pointers are valid during the call
-    unsafe { let mut tm = std::mem::zeroed(); libc::localtime_r(&(t as libc::time_t), &mut tm); tm }
+    unsafe {
+        let mut tm = std::mem::zeroed();
+        #[cfg(unix)]
+        if utc { libc::gmtime_r(&t, &mut tm); } else { libc::localtime_r(&t, &mut tm); }
+        #[cfg(windows)]
+        if utc { libc::gmtime_s(&mut tm, &t); } else { libc::localtime_s(&mut tm, &t); }
+        tm
+    }
+}
+/// The opposite, for a date after 1970.
+fn seconds(tm: &libc::tm) -> i64 {
+    // Years that begin in March: the leap day comes last
+    let (m, y) = ((tm.tm_mon as i64 + 10) % 12, tm.tm_year as i64 + 1900 - (tm.tm_mon < 2) as i64);
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (m * 306 + 5) / 10 + tm.tm_mday as i64 - 1 - 719_468;
+    days * 86_400 + tm.tm_hour as i64 * 3600 + tm.tm_min as i64 * 60 + tm.tm_sec as i64
 }
 /// Now, as a file name that sorts by date.
 pub(crate) fn stamp() -> String {
@@ -147,6 +161,10 @@ fn date(control: u8, tm: libc::tm) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_date_gives_its_seconds_back() {
+        for t in (0..4_200_000_000i64).step_by(8_640_007) { assert_eq!(seconds(&broken_down(t, true)), t) }
+    }
     #[test]
     fn eeprom_round_trip() {
         for (n, dma, size) in [(6, 73, 0x200), (14, 81, 0x2000)] {
