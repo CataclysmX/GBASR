@@ -23,6 +23,18 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
 - [ ] **Lissage.** Restent par étapes : l'aiguille d'horloge presque horizontale, la pixellisation et le quadrillage des
       entrées en combat, les dessins de plus de 32x32, les tuiles animées de 256 couleurs. La génération d'images (`src/flow.rs`) laisse sans mouvement ce
       qu'elle ne reconnaît pas.
+- [ ] **Lanceur** (demandé le 24/12/2026). Un exécutable qui liste les ROM de `roms/` (sous-dossiers compris) et lance le
+      jeu choisi ; s'il n'est pas encore dans `out/`, il le compile d'abord.
+- [ ] **Windows** (demandé le 24/12/2026) : les jeux, `recomp` et le lanceur. `cargo check --target x86_64-pc-windows-gnu`
+      ne trouve qu'une erreur dans la bibliothèque (la suite n'est pas vérifiée) : `localtime_r` (`src/cart.rs`), qui est
+      `localtime_s` sous Windows, arguments inversés. À prévoir aussi :
+      1. `recomp` : cible au choix (Windows depuis Linux), nom en `.exe`, chemins `\\?\` de `canonicalize` ;
+      2. SDL2 : la lier dans l'exécutable ou poser `SDL2.dll` à côté ;
+      3. choix du dossier des sauvegardes (`src/settings.rs`) : `kdialog` et `zenity` n'existent pas là-bas ;
+      4. compiler un jeu sous Windows demande Rust et un éditeur de liens : le lanceur doit le dire s'ils manquent ;
+      5. essais : `wine` pour démarrer, puis un vrai PC pour Vulkan, le son et la manette.
+      Le lanceur et le multijoueur s'écrivent dès le départ sans rien de propre à Linux (liaison par TCP local, pas de
+      socket Unix).
 - [ ] **Multijoueur** (câble link) : prochain chantier, à définir (même PC ou réseau).
 - [ ] **Patchs.** Essayer *Pas de combat sauvage* en jeu sur Émeraude et Saphir ; patchs pour Sonic et Mario Kart ; liste qui défile (11 au plus).
 - [ ] **Souris.** Pas encore compris : la grille de Mario Kart, les listes qui défilent.
@@ -34,4 +46,4 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
       2. HDR et écrans à fréquence variable ; choix de la carte quand il y en a plusieurs.
 
 Idées proposées, pas demandées : sauvegardes instantanées, retour en arrière, réglages par jeu, vitesse d'accélération,
-captures d'écran, câble link, vibration et capteurs, codes de triche, lanceur, version Windows.
+captures d'écran, câble link, vibration et capteurs, codes de triche.
