@@ -38,7 +38,7 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
       1. fait : câble Pokémon qui supporte le délai (`src/link.rs`), échange réussi entre deux Rouge Feu sur le banc d'essai ;
       2. à essayer : combat, 3 et 4 joueurs, Rubis/Saphir/Émeraude entre eux et avec Rouge Feu, joueur qui disparaît ;
       3. Mario Kart et les jeux rapides : chaque PC fait tourner tous les jeux, seules les touches passent ; même ROM pour tous ;
-      4. connexion directe par IP et port, si le serveur est en panne ou le joueur invisible ;
+      4. fait : connexion directe par IP et port (`src/net.rs`, onglet Link). À essayer entre deux PC ;
       5. serveur (Rust) et site : joueurs connectés, qui héberge, quel jeu ; on rejoint avec un code ami ; il relaie les
          données pour qu'il n'y ait pas de port à ouvrir. Jamais de ROM envoyée, jamais d'adresse IP affichée.
          Code ami tiré au hasard à chaque connexion, invisible par défaut. Tout en local d'abord, puis sur le serveur de

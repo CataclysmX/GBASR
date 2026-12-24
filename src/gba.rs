@@ -303,6 +303,8 @@ impl Gba {
         self.io[0x94] &= !0x80;
         if self.io[0x94] & 0x4000 != 0 { self.irq(SERIAL) }
     }
+    /// Plugs or unplugs the cable; the port of the game may already be open.
+    pub fn plug(&mut self, link: Option<Link>) { self.link = link; self.link_set() }
     /// The port is in the mode for several consoles.
     pub(crate) fn multi(&self) -> bool { self.io[0x94] & 0x3000 == 0x2000 && self.io[0x9A] & 0x8000 == 0 }
     /// After any write to the registers of the port.

@@ -11,6 +11,7 @@ mod gba;
 pub mod gift;
 pub mod link;
 mod mouse;
+pub mod net;
 mod patches;
 mod ppu;
 pub mod roms;

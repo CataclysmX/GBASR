@@ -57,6 +57,17 @@ impl Link {
         Link { id, round: 0, words: [ABSENT; PLAYERS], open: false, started: false, slot: 0, mine: [0; WORDS], row: Default::default(), rows: VecDeque::new(),
             queues: Default::default(), start: None, left: [true; PLAYERS], alone: 0, at: u64::MAX, inbox: VecDeque::new(), outbox: Vec::new() }
     }
+    pub(crate) fn round(&self) -> u16 { self.round }
+    pub(crate) fn set_round(&mut self, round: u16) { self.round = round }
+    /// What somebody who has just come must know.
+    pub(crate) fn known(&self) -> Vec<Message> {
+        (0..PLAYERS).filter(|i| self.words[*i] != ABSENT).map(|i| Word { round: self.round, from: i as u8, word: self.words[i] }).collect()
+    }
+    /// The connection with a player is lost.
+    pub(crate) fn gone(&mut self, id: u8) {
+        self.inbox.push_back(Word { round: self.round, from: id, word: ABSENT });
+        self.inbox.push_back(Leave { round: self.round, from: id });
+    }
     /// Bits 2 to 5 of SIOCNT: not the first console, somebody else is ready, number of the player.
     pub(crate) fn status(&self) -> u16 {
         let ready = self.started || (0..PLAYERS).any(|i| i != self.id && self.words[i] != ABSENT);
@@ -104,13 +115,13 @@ impl Link {
                     self.left = words.map(|w| w == ABSENT);
                     if self.open { self.start = Some(words) }
                 }
-                Packet { round, from, packet } if round == self.round && self.id == 0 => self.queues[from as usize % PLAYERS].push_back(packet),
+                Packet { round, from, packet } if round == self.round && self.id == 0 && self.queues[from as usize % PLAYERS].len() < 3600 => self.queues[from as usize % PLAYERS].push_back(packet),
                 Leave { round, from } if round == self.round && from as usize != self.id => {
                     self.left[from as usize % PLAYERS] = true;
                     self.words[from as usize % PLAYERS] = ABSENT;
                     if self.id == 0 { self.outbox.push(m) }
                 }
-                Row { round, row } if round == self.round && self.open => self.rows.push_back(row),
+                Row { round, row } if round == self.round && (self.started || self.start.is_some()) && self.rows.len() < 3600 => self.rows.push_back(row),
                 _ => {}
             }
         }

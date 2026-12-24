@@ -1,7 +1,7 @@
 //! SDL2 window, sound, keyboard and save file; plus a headless mode for tests.
-use crate::{apu::RATE, mouse::Mouse, patches, ppu::H, screen, settings::{Action, Panel, print, Press, Settings, FRAMEGEN, KEYS, SCREENS, SMOOTHS}, smooth::{Plan, Smoother}, stage::Stage, vulkan::{Gpu, Source, INFO}, Entry, Gba};
+use crate::{apu::RATE, mouse::Mouse, net::{self, Net}, patches, ppu::H, screen, settings::{Action, Online, Panel, print, Press, Settings, FRAMEGEN, KEYS, SCREENS, SMOOTHS}, smooth::{Plan, Smoother}, stage::Stage, vulkan::{Gpu, Source, INFO}, Entry, Gba};
 use sdl2::{
-    audio::{AudioQueue, AudioSpecDesired}, controller::{Axis, Button, GameController}, event::Event, keyboard::Scancode, mouse::MouseButton, pixels::PixelFormatEnum, rect::Rect,
+    audio::{AudioQueue, AudioSpecDesired}, controller::{Axis, Button, GameController}, event::Event, keyboard::{Mod, Scancode}, mouse::MouseButton, pixels::PixelFormatEnum, rect::Rect,
     render::{Texture, TextureCreator, WindowCanvas}, video::{FullscreenType, Window, WindowContext},
     EventPump, GameControllerSubsystem, VideoSubsystem,
 };
@@ -10,6 +10,8 @@ use std::{fs, path::{Path, PathBuf}, time::{Duration, Instant}};
 const USAGE: &str = "options:
   --save FILE            save file (default: next to the executable, or in the folder chosen in the settings)
   --patches              with --headless: every patch that comes with the program
+  --host                 wait for other players at once, as in the « Link » tab of the settings
+  --join ADDRESS         connect to the host at once
   --interp               ignore the recompiled code (debugging)
   --headless N OUT.ppm   run N frames without a window, then write a screenshot
   --width N              with --headless: screen width, 240 to 568
@@ -91,12 +93,15 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     let mut save: Option<PathBuf> = None;
     let (mut headless, mut keys, mut interp, mut smooth, mut width, mut series) = (None, Vec::new(), false, false, 240, 0);
     let (mut vulkan, mut every, mut deep, mut clicks, mut patched) = (false, false, false, Vec::new(), false);
+    let mut online = (Online::Off, None);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_else(|| { eprintln!("{USAGE}"); std::process::exit(2) });
         match a.as_str() {
             "--save" => save = Some(val().into()),
             "--interp" => interp = true,
+            "--host" => online = (Online::Host, None),
+            "--join" => online = (Online::Join, Some(val())),
             "--smooth" => smooth = true,
             "--vulkan" => vulkan = true,
             "--3d" => deep = true,
@@ -145,7 +150,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     }
     match headless {
         Some((frames, out)) => run_headless(&mut g, frames, &out, &keys, &clicks, smooth, series, vulkan, every, deep),
-        None => if let Err(e) = run_window(&mut g, save.as_mut().unwrap(), fixed, &title(default_save)) { eprintln!("{e}"); std::process::exit(1) },
+        None => if let Err(e) = run_window(&mut g, save.as_mut().unwrap(), fixed, &title(default_save), online) { eprintln!("{e}"); std::process::exit(1) },
     }
     if let Some(p) = &save { store_save(p, &mut g) }
     // No such folder once the executable is copied elsewhere
@@ -256,12 +261,16 @@ fn click(g: &mut Gba, mouse: &mut Mouse) {
     match g.menu_at(x, y) { Some(true) => mouse.click(x, y), Some(false) => mouse.act(), None => {} }
 }
 
-fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str) -> Result<(), String> {
+fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str, online: (Online, Option<String>)) -> Result<(), String> {
     // The system mixer remembers one volume per program name: share it between all games
     sdl2::hint::set("SDL_APP_NAME", "GBASR");
     let sdl = sdl2::init()?;
     let mut settings = Settings::load();
     settings.has_clock = g.rtc.is_some();
+    settings.has_link = net::can(g.rom);
+    if settings.has_link { settings.online = online.0 }
+    if let Some(a) = online.1 { settings.address = a }
+    let mut net = None;
     let own = place(patches::FILE, "");
     let text = fs::read(&own).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_else(|e| {
         if e.kind() != std::io::ErrorKind::NotFound { eprintln!("cannot read {}: {e}", own.display()) }
@@ -289,7 +298,7 @@ fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str) -> Resu
         } else {
             window.build().map_err(|e| e.to_string()).and_then(|w| w.into_canvas().build().map_err(|e| e.to_string())).map(|c| Output { gpu: None, window: None, canvas: Some(c) })
         };
-        let end = output.and_then(|o| play(g, save, fixed, &video, o, audio.as_ref().ok(), pads.as_ref(), &mut open_pads, &mut events, &mut settings, &mut panel, &mut under));
+        let end = output.and_then(|o| play(g, save, fixed, &video, o, audio.as_ref().ok(), pads.as_ref(), &mut open_pads, &mut events, &mut settings, &mut panel, &mut under, &mut net));
         match end {
             Ok(true) => return Ok(()),
             Ok(false) => {}
@@ -311,7 +320,7 @@ impl Output {
 /// Plays in this window. Returns false when the player wants the other way of drawing.
 #[allow(clippy::too_many_arguments)]
 fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mut output: Output, audio: Option<&AudioQueue<i16>>, pads: Option<&GameControllerSubsystem>,
-    open_pads: &mut Vec<GameController>, events: &mut EventPump, settings: &mut Settings, panel: &mut Option<Panel>, under: &mut Option<(Vec<u16>, usize)>) -> Result<bool, String> {
+    open_pads: &mut Vec<GameController>, events: &mut EventPump, settings: &mut Settings, panel: &mut Option<Panel>, under: &mut Option<(Vec<u16>, usize)>, net: &mut Option<(Online, Net)>) -> Result<bool, String> {
     let creator = output.canvas.as_ref().map(|c| c.texture_creator());
     let frame = Duration::from_nanos(16_742_706); // 59.7275 Hz
     let mut next = Instant::now();
@@ -343,8 +352,13 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
                     continue;
                 }
                 Event::ControllerDeviceRemoved { which, .. } => { open_pads.retain(|c| c.instance_id() != which); continue }
+                Event::TextInput { text, .. } if panel.as_ref().is_some_and(|p| p.typing) => { panel.as_mut().unwrap().typed(&text, settings); continue }
+                Event::KeyDown { scancode: Some(Scancode::V), keymod, .. } if keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD) && panel.as_ref().is_some_and(|p| p.typing) => {
+                    panel.as_mut().unwrap().typed(&video.clipboard().clipboard_text().unwrap_or_default(), settings);
+                    continue;
+                }
                 Event::KeyDown { scancode: Some(k), repeat, .. }
-                    if !repeat || matches!(k, Scancode::Up | Scancode::Down | Scancode::Left | Scancode::Right) => Press::Key(k),
+                    if !repeat || matches!(k, Scancode::Up | Scancode::Down | Scancode::Left | Scancode::Right | Scancode::Backspace) => Press::Key(k),
                 Event::ControllerButtonDown { button, .. } => Press::Pad(button),
                 Event::MouseWheel { y, .. } if y != 0 => match panel {
                     Some(_) => Press::Key(if y > 0 { Scancode::Up } else { Scancode::Down }),
@@ -386,7 +400,12 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
             }
         }
 
-        if let Some(p) = panel { p.picked(settings) }
+        if let Some(p) = panel {
+            p.picked(settings);
+            let text = video.text_input();
+            if p.typing != text.is_active() { if p.typing { text.start() } else { text.stop() } }
+        }
+        connect(g, save, settings, net);
         // A save given with --save stays where it is
         if settings.saves != saves {
             match if fixed { Ok(()) } else { move_save(save, &settings.saves, g) } {
@@ -445,7 +464,7 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
         let keys = (0..10).fold(0, |a, i| a | (held(i) as u16) << i);
         if keys != 0 { mouse.stop(); mouse_keys = 0 }
         g.set_keys(keys | mouse_keys);
-        let turbo = held(10);
+        let turbo = held(10) && g.link.is_none(); // the others would not follow
         smoother.framegen = settings.smooth == FRAMEGEN && !turbo && !g.deep;
         // Smoothing: as many pictures as the display can show, and the game follows the clock
         let hz = output.window().display_index().and_then(|d| video.current_display_mode(d)).map_or(60, |m| if m.refresh_rate > 0 { m.refresh_rate as u32 } else { 60 });
@@ -526,6 +545,26 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
         // With vsync the display sets the pace, but some systems do not wait for a hidden window
         let until = if vsync { begun + refresh / 2 } else if ahead > 0 { shown + refresh } else { next };
         if until > now { std::thread::sleep(until - now) } else if ahead == 0 && now - next > Duration::from_millis(100) { next = now }
+    }
+}
+
+/// Does what the player asked for in the « Link » tab, and keeps the connection going, even behind the panel.
+fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(Online, Net)>) {
+    if settings.online != net.as_ref().map_or(Online::Off, |n| n.0) {
+        if net.take().is_some() { g.plug(None); settings.online_text.clear() }
+        let new = match settings.online { Online::Off => return, Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address)) };
+        // A trade writes in both saves: the one from before stays
+        store_save(save, g);
+        let copy = if save.exists() { fs::copy(save, save.with_extension("avant-link.sav")).map(|_| ()) } else { Ok(()) };
+        match new.and_then(|n| copy.map(|_| n).map_err(|e| format!("Copie de la sauvegarde : {e}"))) {
+            Ok(n) => *net = Some((settings.online, n)),
+            Err(e) => { g.plug(None); (settings.online, settings.online_text) = (Online::Off, e); return }
+        }
+    }
+    if let Some((_, n)) = net {
+        let on = n.exchange(g);
+        settings.online_text.clone_from(&n.status);
+        if !on { *net = None; settings.online = Online::Off; g.plug(None) }
     }
 }
 

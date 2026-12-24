@@ -16,6 +16,12 @@ compilation, le jeu marche quand même. En cas d'échec, voir `out/launcher.log`
 d'avant est copiée à côté (`….avant-cadeau.sav`). *Aura Mew* accepte les jeux français ; *10th Anniversary* veut un jeu
 anglais.
 
+**Jouer à distance** (Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude) : Échap, onglet **Link**. L'un choisit
+*Héberger* et donne son adresse ; les autres, *Rejoindre*. Puis, dans le jeu, le Club Link à l'étage d'un Centre Pokémon ;
+l'hôte confirme. Par Internet, l'hôte doit ouvrir le port TCP 47420 sur sa box et donner son adresse publique. La sauvegarde
+d'avant la dernière connexion est dans `….avant-link.sav`. Pas d'accélération pendant ce temps. Aussi au lancement du jeu :
+`--host`, `--join ADRESSE`. La connexion n'est pas chiffrée : n'héberger que pour des gens de confiance.
+
 `recomp` traduit le code ARM/Thumb de la ROM en Rust, puis le compile avec le runtime (`src/`). Chaque jeu a son
 dossier et son exécutable : `out/<nom du jeu>/<nom du jeu>`. Les fichiers de compilation
 sont supprimés à la fin. Il est autonome, ROM incluse (ne pas le distribuer) : on

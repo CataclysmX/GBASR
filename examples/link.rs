@@ -6,22 +6,27 @@
 //!   N KEY KEY*COUNT ...     player N presses keys for 8 frames each, then waits 16; WAIT is 60 frames
 //!   sync                    wait until everybody is done
 //!   shot FILE.ppm           picture of all the players side by side
-use gbasr::{link::{Link, Message}, Gba};
+use gbasr::{link::{Link, Message}, net::Net, Gba};
 use std::collections::VecDeque;
 
 const KEYS: [&str; 10] = ["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"];
 
-struct Player { g: Gba, todo: VecDeque<(u16, u32)>, wire: VecDeque<(u32, Message)>, sent: u32 }
+/// `net`: with TCP=1, real connections on this computer instead of `wire`.
+struct Player { net: Option<Net>, g: Gba, todo: VecDeque<(u16, u32)>, wire: VecDeque<(u32, Message)>, sent: u32 }
 
 fn frame(all: &mut [Player], now: &mut u32, delay: u32) {
     *now += 1;
     for i in 0..all.len() {
         let p = &mut all[i];
+        if let Some(n) = &mut p.net { if !n.exchange(&mut p.g) { println!("{now} {i} {}", n.status); p.net = None } }
+        let tcp = p.net.is_some();
+        if p.g.link.is_none() { p.g.run_frame(); std::thread::sleep(std::time::Duration::from_millis(1)); continue }
         let link = p.g.link.as_mut().unwrap();
         while p.wire.front().is_some_and(|m| m.0 <= *now) { link.inbox.push_back(p.wire.pop_front().unwrap().1) }
         let key = match p.todo.front_mut() { Some((k, n)) => { *n -= 1; let k = *k; if *n == 0 { p.todo.pop_front(); } k } None => 0 };
         p.g.set_keys(key);
         p.g.run_frame();
+        if tcp { continue }
         let out = std::mem::take(&mut p.g.link.as_mut().unwrap().outbox);
         p.sent += out.len() as u32;
         if std::env::var("TRACE").is_ok() { for m in &out { println!("{now} {i} {m:x?}") } }
@@ -42,8 +47,9 @@ fn main() {
                 assert_eq!(n, all.len().to_string());
                 let rom: &'static [u8] = Box::leak(std::fs::read(f).expect(f).into_boxed_slice());
                 let mut g = Gba::new(rom, &[]);
-                g.link = Some(Link::new(all.len()));
-                all.push(Player { g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
+                let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { Net::join("127.0.0.1:47421") });
+                if net.is_none() { g.link = Some(Link::new(all.len())) }
+                all.push(Player { net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
             }
             "save" => {
                 let (n, f) = rest.split_once(' ').expect("save N FILE");

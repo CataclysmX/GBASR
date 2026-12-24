@@ -29,7 +29,9 @@ const SAVES: usize = 11;
 const TRAIL: usize = 12;
 const CLOUDS: usize = 13;
 const MOUSE: usize = 14;
-const FIRST_KEY: usize = 15;
+const HOST: usize = 15;
+const JOIN: usize = 16;
+const FIRST_KEY: usize = 17;
 const FIRST_PATCH: usize = 100; // after the keys
 const KEY_ITEMS: [usize; KEYS.len()] = {
     let (mut all, mut i) = ([FIRST_KEY; KEYS.len()], 0);
@@ -38,9 +40,9 @@ const KEY_ITEMS: [usize; KEYS.len()] = {
 };
 /// Tabs of the panel, and the settings in each of them.
 const TABS: [(&str, &[usize]); 6] = [
-    ("Image", &[SCREEN, FULL, COLORS, FILTER, TRAIL, RENDER, CLOUDS]), ("FPS", &[SMOOTH, INFO]), ("Son", &[VOLUME]),
-    ("Jeu", &[CLOCK, HOUR, MINUTE, SAVES, MOUSE]),
-    ("Patchs", &[]), // `PATCHES`: those of the game
+    ("Image", &[SCREEN, FULL, COLORS, FILTER, TRAIL, RENDER, CLOUDS]), ("FPS", &[SMOOTH, INFO]),
+    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, MOUSE]), ("Link", &[HOST, JOIN]),
+    ("Patch", &[]), // `PATCHES`: those of the game
     ("Touches", &KEY_ITEMS),
 ];
 const PATCHES: usize = 4;
@@ -49,7 +51,17 @@ pub const SMOOTHS: [(&str, usize); 4] = [("non", 0), ("Fluidité", 1), ("Fluidit
 /// The level that also generates frames for games that draw the whole screen again.
 pub const FRAMEGEN: usize = 3;
 
+/// Who the player wants to play with.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Online { Off, Host, Join }
+
 pub struct Settings {
+    pub online: Online,
+    /// Of the last host.
+    pub address: String,
+    /// How the connection goes; one line or two.
+    pub online_text: String,
+    pub has_link: bool,
     pub volume: i32,
     pub screen: usize,
     pub full: bool,
@@ -87,6 +99,7 @@ impl Default for Settings {
         use Button as P;
         use Scancode::*;
         Settings {
+            online: Online::Off, address: String::new(), online_text: String::new(), has_link: true,
             volume: 25, screen: 0, full: false, smooth: 0, info: false, gba_colors: false, filter: 0, trail: false, vulkan: false, deep: false, clouds: true, patches: Vec::new(), game: String::new(), chosen: BTreeMap::new(), mouse: false, saves: String::new(), clock: Clock::default(), has_clock: true,
             keys: [X, Z, Backspace, Return, Right, Left, Up, Down, S, A, Tab],
             pad: [P::A, P::B, P::Back, P::Start, P::DPadRight, P::DPadLeft, P::DPadUp, P::DPadDown, P::RightShoulder, P::LeftShoulder, P::Y],
@@ -122,6 +135,7 @@ impl Settings {
                 "INFO" => self.info = val == "1",
                 "CLOCK" => if let Some(i) = CLOCKS.iter().position(|c| c.0 == val) { self.clock.mode = i },
                 "CLOCK_OFFSET" => if let Ok(v) = val.parse::<i64>() { self.clock.offset = v.rem_euclid(24 * 60) },
+                "ADDRESS" => self.address = val.to_string(),
                 "SAVES" => self.saves = val.to_string(),
                 "CLOUDS" => self.clouds = val == "1",
                 "MOUSE" => self.mouse = val == "1",
@@ -145,8 +159,8 @@ impl Settings {
         let patches: String = self.chosen.iter().map(|(game, names)| format!("PATCHES_{game}={names}\n")).collect();
         let keys: String = KEYS.iter().zip(&self.keys).map(|(k, s)| format!("{}={}\n", k.0, s.name())).collect();
         let pad: String = KEYS.iter().zip(&self.pad).map(|(k, b)| format!("PAD_{}={}\n", k.0, b.string())).collect();
-        format!("VOLUME={}\nSCREEN={}\nFULLSCREEN={}\nSMOOTH={}\nINFO={}\nGBA_COLORS={}\nFILTER={}\nRENDER={}\nCLOCK={}\nCLOCK_OFFSET={}\nSAVES={}\nTRAIL={}\nCLOUDS={}\nMOUSE={}\n{keys}{pad}{patches}",
-            self.volume, SCREENS[self.screen].0, self.full as u8, self.smooth, self.info as u8, self.gba_colors as u8, FILTERS[self.filter].0, ["SDL2", "VULKAN", "3D"][self.render()], CLOCKS[self.clock.mode].0, self.clock.offset, self.saves, self.trail as u8, self.clouds as u8, self.mouse as u8)
+        format!("VOLUME={}\nSCREEN={}\nFULLSCREEN={}\nSMOOTH={}\nINFO={}\nGBA_COLORS={}\nFILTER={}\nRENDER={}\nCLOCK={}\nCLOCK_OFFSET={}\nADDRESS={}\nSAVES={}\nTRAIL={}\nCLOUDS={}\nMOUSE={}\n{keys}{pad}{patches}",
+            self.volume, SCREENS[self.screen].0, self.full as u8, self.smooth, self.info as u8, self.gba_colors as u8, FILTERS[self.filter].0, ["SDL2", "VULKAN", "3D"][self.render()], CLOCKS[self.clock.mode].0, self.clock.offset, self.address, self.saves, self.trail as u8, self.clouds as u8, self.mouse as u8)
     }
     /// Clouds need to know what is on the screen: not for pictures that are made between two others.
     pub fn clouds_can(&self) -> bool { self.deep || self.smooth != 0 && self.smooth != FRAMEGEN }
@@ -177,7 +191,11 @@ pub enum Press { Key(Scancode), Pad(Button) }
 
 #[derive(Default)]
 /// Row 0 is the tab bar; the last row leaves the game.
-pub struct Panel { tab: usize, row: usize, waiting: bool, picker: Option<Child> }
+pub struct Panel { tab: usize, row: usize, waiting: bool,
+    /// The address of the host is being typed.
+    pub typing: bool,
+    /// The last address is still there: typing replaces it.
+    kept: bool, picker: Option<Child> }
 
 /// Opens the folder chooser of the desktop, in a program of its own: the window keeps answering meanwhile.
 fn pick_folder() -> Option<Child> {
@@ -204,6 +222,12 @@ impl Panel {
     /// The setting on the current row.
     fn item(&self, s: &Settings) -> Option<usize> { self.items(s).get(self.row.checked_sub(1)?).copied() }
 
+    /// Text from the keyboard or the clipboard, for the address.
+    pub fn typed(&mut self, text: &str, s: &mut Settings) {
+        if std::mem::take(&mut self.kept) { s.address.clear() }
+        for c in text.chars().filter(|c| c.is_ascii_alphanumeric() || ".:-_[]".contains(*c)) { if s.address.len() < 60 { s.address.push(c) } }
+    }
+
     /// Takes the folder that the player chose, once the chooser is closed.
     pub fn picked(&mut self, s: &mut Settings) {
         if !self.picker.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) { return }
@@ -223,6 +247,18 @@ impl Panel {
                 Press::Pad(b) => assign(&mut s.pad, key, b),
             }
             s.save();
+            return Action::Stay;
+        }
+        if self.typing {
+            match p {
+                Press::Key(Scancode::Backspace) => { self.kept = false; s.address.pop(); }
+                Press::Key(Scancode::Return | Scancode::KpEnter) | Press::Pad(Button::A) => {
+                    self.typing = false;
+                    if !s.address.is_empty() { s.online = Online::Join; s.save() }
+                }
+                Press::Key(Scancode::Escape) | Press::Pad(_) => self.typing = false,
+                _ => {}
+            }
             return Action::Stay;
         }
         // The panel always answers to the same controls, whatever the game uses
@@ -262,6 +298,10 @@ impl Panel {
                         FIRST_PATCH.. => s.turn_patch(item - FIRST_PATCH),
                         CLOUDS => s.clouds = !s.clouds,
                         MOUSE => s.mouse = !s.mouse,
+                        HOST | JOIN if !s.has_link => {}
+                        HOST => s.online = if s.online == Online::Host { Online::Off } else { Online::Host },
+                        JOIN if s.online == Online::Join => s.online = Online::Off,
+                        JOIN => (self.typing, self.kept) = (k == Scancode::Return, true),
                         SAVES if k == Scancode::Return => { if self.picker.is_none() { self.picker = pick_folder() } }
                         SAVES => s.saves.clear(),
                         COLORS => s.gba_colors = !s.gba_colors,
@@ -281,7 +321,7 @@ impl Panel {
 
     /// A click, in points of the panel from its corner.
     pub fn click(&mut self, x: i32, y: i32, s: &mut Settings) -> Action {
-        if self.waiting { return Action::Stay }
+        if self.waiting || self.typing { return Action::Stay }
         if y < 24 {
             if let Some(i) = (0..TABS.len()).find(|i| { let (left, size) = tab_at(*i); (left as i32 - 2..(left + size) as i32 + 2).contains(&x) }) { (self.tab, self.row) = (i, 0) }
             return Action::Stay;
@@ -290,7 +330,7 @@ impl Panel {
         let Some(row) = (1..=n + 1).find(|r| { let top = row_at(*r, n) as i32; (top - 3..top + if n > 8 { 6 } else { 11 }).contains(&y) }) else { return Action::Stay };
         self.row = row;
         // The arrow on the left of a value goes back, the rest goes on
-        let k = match self.item(s) { None | Some(SAVES | FIRST_KEY..) => Scancode::Return, _ if (96..116).contains(&x) => Scancode::Left, _ => Scancode::Right };
+        let k = match self.item(s) { None | Some(SAVES | JOIN..) => Scancode::Return, _ if (96..116).contains(&x) => Scancode::Left, _ => Scancode::Right };
         self.press(Press::Key(k), s)
     }
 
@@ -327,6 +367,8 @@ impl Panel {
                     format!("< {} >", Path::new(&s.saves).file_name().unwrap_or_default().to_string_lossy().chars().take(13).collect::<String>()) }),
                 TRAIL => ("Rémanence", yes(s.trail).into()),
                 CLOUDS => ("Nuages", if !s.clouds { "< non >" } else if !s.vulkan { "< en Vulkan >" } else if !s.clouds_can() { "< si Fluidité+ >" } else { "< oui >" }.into()),
+                HOST => ("Héberger", yes(s.online == Online::Host).into()),
+                JOIN => ("Rejoindre", if s.online == Online::Join { "< couper >" } else { "< adresse... >" }.into()),
                 MOUSE => ("Souris", yes(s.mouse).into()),
                 RENDER => ("Rendu", ["< SDL2 >", "< Vulkan >", "< 3D (essai) >"][s.render()].into()),
                 COLORS => ("Couleurs", if s.gba_colors { "< écran GBA >" } else { "< vives >" }.into()),
@@ -348,12 +390,28 @@ impl Panel {
             if items.is_empty() { text(14, 40, "Aucun patch pour ce jeu.", 0x6318) }
             if items.len() < 6 { text(14, 108, "Les tiens: dans le fichier", 0x4210); text(14, 118, &format!("{}, à côté du jeu", patches::FILE), 0x4210) }
         }
-        if items.contains(&MOUSE) {
-            text(14, 110, "Souris: clic = choisir,", 0x4210);
-            text(14, 120, "droit = B, molette = choix", 0x4210);
+        match self.item(s) {
+            Some(MOUSE) => {
+                text(14, 114, "Souris: clic = choisir,", 0x4210);
+                text(14, 124, "droit = B, molette = choix", 0x4210);
+            }
+            Some(CLOCK | HOUR | MINUTE) if !s.has_clock => text(14, 114, "Ce jeu n'a pas d'horloge", 0x4210),
+            _ => {}
         }
-        if items.contains(&CLOCK) && !s.has_clock { text(14, 98, "Ce jeu n'a pas d'horloge", 0x4210) }
-        text(4, 150, if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else { "Entrée: changer  Échap: jouer" }, 0x4210);
+        if items.contains(&JOIN) {
+            if !s.has_link { text(14, 62, "Pas encore pour ce jeu:", 0x4210); text(14, 72, "Pokémon Rubis à Émeraude.", 0x4210) }
+            else if self.typing {
+                text(14, 62, "Adresse de l'hôte:", 0x6318);
+                let all = format!("{}_", s.address);
+                text(14, 74, &all.chars().skip(all.len().saturating_sub(28)).collect::<String>(), SELECTED);
+                text(14, 90, "Ctrl+V: coller", 0x4210);
+            } else {
+                for (i, l) in s.online_text.lines().take(3).enumerate() { text(14, 62 + 10 * i, &l.chars().take(28).collect::<String>(), 0x6318) }
+                text(14, 98, "Puis, dans le jeu: Club", 0x4210);
+                text(14, 108, "Link, à l'étage du Centre.", 0x4210);
+            }
+        }
+        text(4, 150, if self.typing { "Entrée: se connecter" } else if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else { "Entrée: changer  Échap: jouer" }, 0x4210);
     }
 }
 
@@ -391,7 +449,7 @@ mod tests {
     use super::*;
     #[test]
     fn folder_of_the_saves_comes_from_the_chooser() {
-        let (mut p, mut s) = (Panel { tab: 3, row: 4, ..Panel::default() }, Settings::default());
+        let (mut p, mut s) = (Panel { tab: 2, row: 5, ..Panel::default() }, Settings::default());
         let choose = |p: &mut Panel, s: &mut Settings, folder: &str| {
             p.picker = Command::new("echo").arg(folder).stdout(Stdio::piped()).spawn().ok();
             while p.picker.is_some() { p.picked(s) }
@@ -415,14 +473,29 @@ mod tests {
     fn clicks_in_the_panel() {
         let (mut p, mut s) = (Panel::default(), Settings::default());
         let mut click = |x, y| p.click(x, y, &mut s);
-        click(tab_at(3).0 as i32 + 5, 8);
-        click(130, row_at(5, 5) as i32 + 3); // mouse
         click(tab_at(2).0 as i32 + 5, 8);
-        click(108, row_at(1, 1) as i32 + 3); // quieter
-        assert_eq!(click(200, 100), Action::Stay);
+        click(130, row_at(6, 6) as i32 + 3); // mouse
+        click(108, row_at(1, 6) as i32 + 3); // quieter
+        assert_eq!(click(200, 125), Action::Stay);
         assert_eq!(click(40, 140), Action::Quit);
         assert_eq!((s.mouse, s.volume), (true, 20));
         assert!(tab_at(5).0 + tab_at(5).1 <= 240);
+    }
+    #[test]
+    fn an_address_is_typed_over_the_last_one() {
+        let (mut p, mut s) = (Panel { tab: 3, row: 2, ..Panel::default() }, Settings::default());
+        s.address = "10.0.0.1".into();
+        p.press(Press::Key(Scancode::Return), &mut s);
+        p.typed("1.2.3.4\nX=1 :5", &mut s); // no line of its own in the settings file
+        p.press(Press::Key(Scancode::Backspace), &mut s);
+        p.typed("6", &mut s);
+        assert_eq!((s.address.as_str(), s.online), ("1.2.3.4X1:6", Online::Off));
+        p.press(Press::Key(Scancode::Return), &mut s);
+        assert_eq!((p.typing, s.online), (false, Online::Join));
+        p.press(Press::Key(Scancode::Return), &mut s);
+        assert_eq!(s.online, Online::Off);
+        for _ in 0..2 { p.press(Press::Key(Scancode::Return), &mut s); } // the same host again
+        assert_eq!((s.address.as_str(), s.online), ("1.2.3.4X1:6", Online::Join));
     }
     #[test]
     fn render_goes_through_the_3d_view_and_is_kept() {
@@ -460,10 +533,9 @@ mod tests {
         press(key(Scancode::PageDown));
         press(key(Scancode::Down));
         press(key(Scancode::Left)); // volume
-        press(key(Scancode::Up));
-        press(key(Scancode::Right)); // clock, from the tab bar
-        for _ in 0..4 { press(key(Scancode::Up)); }
+        for _ in 0..3 { press(key(Scancode::Down)); }
         press(key(Scancode::Right)); // one minute later: by hand
+        press(key(Scancode::PageDown)); // link
         press(key(Scancode::PageDown)); // patches
         press(key(Scancode::Down));
         press(key(Scancode::Down));
