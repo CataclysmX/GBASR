@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>GBASR - Joueurs connectés</title>
+<style>
+:root { color-scheme: light dark; --back: #f3f2ee; --ink: #1d1d28; --soft: #5b5b6b; --line: #d5d3cb; --mark: #3b3ba8; }
+@media (prefers-color-scheme: dark) { :root { --back: #15151d; --ink: #ecebf2; --soft: #a3a2b5; --line: #32323f; --mark: #a9a8ff; } }
+body { margin: 0 auto; max-width: 52rem; padding: 2rem 1rem; background: var(--back); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+h1 { font-size: 1.6rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; }
+p { color: var(--soft); margin: .25rem 0; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .75rem 0; border-top: 1px solid var(--line); }
+li div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+li span { display: block; color: var(--soft); }
+button { font: 600 1.1rem ui-monospace, monospace; letter-spacing: .1em; padding: .4rem .8rem; min-height: 2.75rem; color: var(--mark); background: none; border: 1px solid currentColor; border-radius: .4rem; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+</style>
+<h1>Joueurs connectés</h1>
+<p>Dans le jeu : Échap, onglet Link, Rejoindre, puis le code. Un clic sur un code le copie.</p>
+<p id="state" role="status">Chargement...</p>
+<main>
+<h2>Parties ouvertes</h2><ul id="open"></ul>
+<h2>En ligne</h2><ul id="others"></ul>
+</main>
+<script>
+const at = id => document.getElementById(id);
+const say = text => { if (at('state').textContent !== text) at('state').textContent = text; };
+let last = '';
+function row(p) {
+    const li = document.createElement('li'), who = document.createElement('div'), game = document.createElement('span');
+    who.append(p.name || 'Joueur', game);
+    game.textContent = p.game + (p.hosting ? ` - ${p.players} joueur${p.players > 1 ? 's' : ''} sur 4 au plus` : '');
+    li.append(who);
+    if (p.code) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = p.code;
+        b.setAttribute('aria-label', `Copier le code ${p.code}`);
+        b.onclick = async () => {
+            try { await navigator.clipboard.writeText(p.code); say(`Code ${p.code} copié.`); }
+            catch { getSelection().selectAllChildren(b); say('Copie impossible : le code est sélectionné.'); }
+        };
+        li.append(b);
+    }
+    return li;
+}
+function show(id, players, none) {
+    const empty = document.createElement('li');
+    empty.textContent = none;
+    at(id).replaceChildren(...players.length ? players.map(row) : [empty]);
+}
+async function look() {
+    try {
+        const r = await fetch('players.json', { signal: AbortSignal.timeout(4000) });
+        if (!r.ok) throw 0;
+        const text = await r.text();
+        // Untouched while nothing changes: a button keeps the focus
+        if (text !== last) {
+            const all = JSON.parse(text);
+            show('open', all.filter(p => p.hosting), 'Aucune partie ouverte pour le moment.');
+            show('others', all.filter(p => !p.hosting), 'Personne d\'autre n\'est visible.');
+            say(`${all.length} joueur${all.length > 1 ? 's' : ''} visible${all.length > 1 ? 's' : ''}. Les autres ne sont pas montrés.`);
+            last = text;
+        }
+    } catch { last = ''; say('Serveur injoignable, nouvel essai dans quelques secondes.'); }
+    setTimeout(look, 5000);
+}
+look();
+</script>
+</html>

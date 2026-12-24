@@ -13,6 +13,7 @@ mod halves;
 pub mod gift;
 pub mod group;
 pub mod link;
+pub mod lobby;
 mod mouse;
 pub mod net;
 pub mod patches;

@@ -1,5 +1,5 @@
 //! SDL2 window, sound, keyboard and save file; plus a headless mode for tests.
-use crate::{apu::RATE, backup, mouse::Mouse, net::{self, Net}, patches, ppu::H, screen, settings::{Action, Online, Panel, print, Press, Settings, FRAMEGEN, KEYS, SCREENS, SMOOTHS}, smooth::{Plan, Smoother}, stage::Stage, vulkan::{Gpu, Source, INFO}, Entry, Gba};
+use crate::{apu::RATE, backup, lobby::Lobby, mouse::Mouse, net::{self, Net}, patches, ppu::H, screen, settings::{Action, Online, Panel, print, Press, Settings, FRAMEGEN, KEYS, SCREENS, SMOOTHS}, smooth::{Plan, Smoother}, stage::Stage, vulkan::{Gpu, Source, INFO}, Entry, Gba};
 use sdl2::{
     audio::{AudioQueue, AudioSpecDesired}, controller::{Axis, Button, GameController}, event::Event, keyboard::{Mod, Scancode}, mouse::MouseButton, pixels::PixelFormatEnum, rect::Rect,
     render::{Texture, TextureCreator, WindowCanvas}, video::{FullscreenType, Window, WindowContext},
@@ -278,7 +278,7 @@ fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str, online:
     settings.can_wait = net::can(g.rom);
     (settings.online, settings.players) = (online.0, players);
     if let Some(a) = online.1 { settings.address = a }
-    let mut net = None;
+    let (mut net, mut lobby) = (None, None);
     let own = place(patches::FILE, "");
     let text = fs::read(&own).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_else(|e| {
         if e.kind() != std::io::ErrorKind::NotFound { eprintln!("cannot read {}: {e}", own.display()) }
@@ -306,7 +306,7 @@ fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str, online:
         } else {
             window.build().map_err(|e| e.to_string()).and_then(|w| w.into_canvas().build().map_err(|e| e.to_string())).map(|c| Output { gpu: None, window: None, canvas: Some(c) })
         };
-        let end = output.and_then(|o| play(g, save, fixed, &video, o, audio.as_ref().ok(), pads.as_ref(), &mut open_pads, &mut events, &mut settings, &mut panel, &mut under, &mut net));
+        let end = output.and_then(|o| play(g, save, fixed, &video, o, audio.as_ref().ok(), pads.as_ref(), &mut open_pads, &mut events, &mut settings, &mut panel, &mut under, &mut net, &mut lobby));
         match end {
             Ok(true) => return Ok(()),
             Ok(false) => {}
@@ -328,7 +328,7 @@ impl Output {
 /// Plays in this window. Returns false when the player wants the other way of drawing.
 #[allow(clippy::too_many_arguments)]
 fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mut output: Output, audio: Option<&AudioQueue<i16>>, pads: Option<&GameControllerSubsystem>,
-    open_pads: &mut Vec<GameController>, events: &mut EventPump, settings: &mut Settings, panel: &mut Option<Panel>, under: &mut Option<(Vec<u16>, usize)>, net: &mut Option<(Online, Net)>) -> Result<bool, String> {
+    open_pads: &mut Vec<GameController>, events: &mut EventPump, settings: &mut Settings, panel: &mut Option<Panel>, under: &mut Option<(Vec<u16>, usize)>, net: &mut Option<(Online, Net)>, lobby: &mut Option<Lobby>) -> Result<bool, String> {
     let creator = output.canvas.as_ref().map(|c| c.texture_creator());
     let frame = Duration::from_nanos(16_742_706); // 59.7275 Hz
     let mut next = Instant::now();
@@ -415,7 +415,8 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
             let text = video.text_input();
             if p.typing != text.is_active() { if p.typing { text.start() } else { text.stop() } }
         }
-        connect(g, save, settings, net);
+        let title = output.window().title().to_string();
+        connect(g, save, settings, net, lobby, &title);
         if let Some(name) = settings.restore.take() {
             match restore(g, save, &name) {
                 Ok(()) => { patches::restart(&mut settings.patches); *panel = None }
@@ -594,10 +595,10 @@ fn restore(g: &mut Gba, save: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(Online, Net)>) {
+fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(Online, Net)>, lobby: &mut Option<Lobby>, game: &str) {
     if settings.online != net.as_ref().map_or(Online::Off, |n| n.0) {
         if net.take().is_some() { g.plug(None); settings.online_text.clear() }
-        let new = match settings.online { Online::Off => return, Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address, g)) };
+        let new = match settings.online { Online::Off => { meet(settings, net, lobby, game); return } Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address, &settings.server, g)) };
         // A trade writes in both saves: the one from before stays
         store_save(save, g);
         let copy = if save.exists() { fs::copy(save, save.with_extension("avant-link.sav")).map(|_| ()) } else { Ok(()) };
@@ -611,6 +612,20 @@ fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(
         let on = n.exchange(g);
         settings.online_text.clone_from(&n.status);
         if !on { *net = None; settings.online = Online::Off; g.plug(None) }
+    }
+    meet(settings, net, lobby, game);
+}
+
+/// Keeps the player on the server while they host or want to be seen.
+fn meet(settings: &mut Settings, net: &mut Option<(Online, Net)>, lobby: &mut Option<Lobby>, game: &str) {
+    let mut host = net.as_mut().filter(|n| n.0 == Online::Host).map(|n| &mut n.1);
+    if settings.server.is_empty() || host.is_none() && !settings.seen { *lobby = None; return }
+    let state = Lobby::state(settings.seen, host.as_ref().is_some_and(|n| n.open()), host.as_ref().map_or(1, |n| n.count()), &settings.name, game);
+    let l = lobby.get_or_insert_with(|| Lobby::new(settings.server.clone(), state.clone()));
+    let guests = l.tick(state);
+    if let Some(n) = &mut host {
+        for s in guests { n.welcome(s) }
+        if n.open() { settings.online_text = format!("{}\n{}", l.text(), settings.online_text) }
     }
 }
 

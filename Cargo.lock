@@ -35,9 +35,14 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "font8x8",
+ "gbasr-server",
  "libc",
  "sdl2",
 ]
+
+[[package]]
+name = "gbasr-server"
+version = "0.1.0"
 
 [[package]]
 name = "lazy_static"

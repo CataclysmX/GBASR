@@ -7,18 +7,19 @@
 //!   N KEY KEY*COUNT ...     player N presses keys for 8 frames each, then waits 16; WAIT is 60 frames
 //!   sync                    wait until everybody is done
 //!   shot FILE.ppm           picture of all the players side by side
-use gbasr::{link::{Link, Message}, net::Net, Gba};
+use gbasr::{link::{Link, Message}, lobby::Lobby, net::Net, Gba};
 use std::collections::VecDeque;
 
 const KEYS: [&str; 10] = ["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"];
 
-/// `net`: with TCP=1, real connections on this computer instead of `wire`.
-struct Player { rom: &'static [u8], patches: Vec<gbasr::patches::Patch>, net: Option<Net>, g: Gba, todo: VecDeque<(u16, u32)>, wire: VecDeque<(u32, Message)>, sent: u32 }
+/// `net`: with TCP=1, real connections on this computer instead of `wire`; and with SERVER=ADDRESS too, through this server.
+struct Player { rom: &'static [u8], lobby: Option<(String, Lobby)>, patches: Vec<gbasr::patches::Patch>, net: Option<Net>, g: Gba, todo: VecDeque<(u16, u32)>, wire: VecDeque<(u32, Message)>, sent: u32 }
 
 fn frame(all: &mut [Player], now: &mut u32, delay: u32) {
     *now += 1;
     for i in 0..all.len() {
         let p = &mut all[i];
+        if let (Some((_, l)), Some(n)) = (&mut p.lobby, &mut p.net) { for s in l.tick(Lobby::state(true, n.open(), n.count(), "Banc", "Essai")) { n.welcome(s) } }
         if let Some(n) = &mut p.net { if !n.exchange(&mut p.g) { println!("{now} {i} {}", n.status); p.net = None } }
         let tcp = p.net.is_some();
         if p.g.link.is_none() { p.g.run_frame(); std::thread::sleep(std::time::Duration::from_millis(1)); continue }
@@ -48,9 +49,16 @@ fn main() {
                 assert_eq!(n, all.len().to_string());
                 let rom: &'static [u8] = Box::leak(std::fs::read(f).expect(f).into_boxed_slice());
                 let mut g = Gba::new(rom, &[]);
-                let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { Net::join("127.0.0.1:47421", &g) });
+                let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { match &all[0].lobby {
+                    Some((server, l)) => {
+                        let code = loop { if let Some(c) = l.text().strip_prefix("Code ami : ") { break c.to_string() } std::thread::sleep(std::time::Duration::from_millis(20)) };
+                        Net::join(&code, server, &g)
+                    }
+                    None => Net::join("127.0.0.1:47421", "", &g),
+                } });
+                let lobby = std::env::var("SERVER").ok().filter(|_| all.is_empty()).map(|s| (s.clone(), Lobby::new(s, Lobby::state(true, true, 1, "Banc", "Essai"))));
                 if net.is_none() { g.link = Some(Link::new(all.len())) }
-                all.push(Player { rom, patches: Vec::new(), net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
+                all.push(Player { rom, lobby, patches: Vec::new(), net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
             }
             "save" => {
                 let (n, f) = rest.split_once(' ').expect("save N FILE");

@@ -30,10 +30,18 @@ accolades, puis F5 : le jeu est recompilé avec, sans que la ROM change. Refaire
   (`41=A`, `0A=\n`) et `/00` pour l'octet qui finit un texte.
 - Quelques lignes sans aucun sens sont des données prises pour du texte : les laisser vides.
 
-**Jouer à distance** : Échap, onglet **Link**. L'un choisit *Héberger* et donne son adresse ; les autres, *Rejoindre*. Par
-Internet, l'hôte doit ouvrir le port TCP 47420 sur sa box et donner son adresse publique. La sauvegarde d'avant la dernière
-connexion est dans `….avant-link.sav`. Pas d'accélération pendant que le jeu se sert du câble. La connexion n'est pas chiffrée : n'héberger
-que pour des gens de confiance. Au lancement du jeu : `--host`, `--join ADRESSE`.
+**Jouer à distance** : Échap, onglet **Link**. L'un choisit *Héberger* et donne son **code ami** ; les autres, *Rejoindre* puis ce
+code. Il faut pour cela le serveur de rencontre, sur cet ordinateur pour le moment :
+`cd server && cargo run --release`. Sa page <http://127.0.0.1:47421/> montre les joueurs connectés, qui héberge et à quel jeu.
+- Le code change à chaque connexion. On n'apparaît sur la page qu'avec *Visible* sur oui (non par défaut), sous le *Pseudo*
+  choisi. Un hôte visible y montre son code : tout le monde peut le rejoindre. Aucune adresse IP n'est affichée.
+- Serveur ailleurs : le lancer avec `cargo run --release -- 0.0.0.0:47421`, et mettre `SERVER=son.adresse:47421` dans les
+  paramètres de chaque joueur. `SERVER=` vide : jamais de serveur.
+- Sans serveur : donner son adresse au lieu du code. Par Internet, l'hôte doit alors ouvrir le port TCP 47420 sur sa box et
+  donner son adresse publique.
+
+La sauvegarde d'avant la dernière connexion est dans `….avant-link.sav`. Pas d'accélération pendant que le jeu se sert du câble. La connexion n'est pas chiffrée : n'héberger
+que pour des gens de confiance. Au lancement du jeu : `--host`, `--join CODE` ou `--join ADRESSE`.
 
 - *Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude* : chacun joue de son côté, puis va au Club Link à l'étage d'un
   Centre Pokémon ; l'hôte confirme.

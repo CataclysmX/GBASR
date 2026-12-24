@@ -4,6 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 cargo test --release --quiet
+(cd server && cargo test --release --quiet)
 cargo build --release --quiet
 mkdir -p target/roms
 rm -f target/roms/*/shot.ppm target/roms/failed

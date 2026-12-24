@@ -33,7 +33,9 @@ const HOST: usize = 15;
 const JOIN: usize = 16;
 const BEGIN: usize = 17;
 const RESTORE: usize = 18;
-const FIRST_KEY: usize = 19;
+const SEEN: usize = 19;
+const NAME: usize = 20;
+const FIRST_KEY: usize = 21;
 const FIRST_PATCH: usize = 100; // after the keys
 const KEY_ITEMS: [usize; KEYS.len()] = {
     let (mut all, mut i) = ([FIRST_KEY; KEYS.len()], 0);
@@ -43,7 +45,7 @@ const KEY_ITEMS: [usize; KEYS.len()] = {
 /// Tabs of the panel, and the settings in each of them.
 const TABS: [(&str, &[usize]); 6] = [
     ("Image", &[SCREEN, FULL, COLORS, FILTER, TRAIL, RENDER, CLOUDS]), ("FPS", &[SMOOTH, INFO]),
-    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, RESTORE, MOUSE]), ("Link", &[HOST, JOIN, BEGIN]),
+    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, RESTORE, MOUSE]), ("Link", &[HOST, JOIN, BEGIN, SEEN, NAME]),
     ("Patch", &[]), // `PATCHES`: those of the game
     ("Touches", &KEY_ITEMS),
 ];
@@ -61,6 +63,11 @@ pub struct Settings {
     pub online: Online,
     /// Of the last host.
     pub address: String,
+    /// Where players meet, see `lobby.rs`. Nothing: only direct connections.
+    pub server: String,
+    /// Shown on the page of the server, under this name.
+    pub seen: bool,
+    pub name: String,
     /// How the connection goes; one line or two.
     pub online_text: String,
     /// The game can wait for the others (Pokémon): each player starts and stops when they want.
@@ -112,7 +119,7 @@ impl Default for Settings {
         use Button as P;
         use Scancode::*;
         Settings {
-            online: Online::Off, address: String::new(), online_text: String::new(), can_wait: false, begin: false, players: 0,
+            online: Online::Off, address: String::new(), server: crate::lobby::SERVER.into(), seen: false, name: String::new(), online_text: String::new(), can_wait: false, begin: false, players: 0,
             volume: 25, screen: 0, full: false, smooth: 0, info: false, gba_colors: false, filter: 0, trail: false, vulkan: false, deep: false, clouds: true, patches: Vec::new(), game: String::new(), chosen: BTreeMap::new(), mouse: false, saves: String::new(), clock: Clock::default(), has_clock: true,
             keys: [X, Z, Backspace, Return, Right, Left, Up, Down, S, A, Tab],
             pad: [P::A, P::B, P::Back, P::Start, P::DPadRight, P::DPadLeft, P::DPadUp, P::DPadDown, P::RightShoulder, P::LeftShoulder, P::Y],
@@ -149,6 +156,9 @@ impl Settings {
                 "CLOCK" => if let Some(i) = CLOCKS.iter().position(|c| c.0 == val) { self.clock.mode = i },
                 "CLOCK_OFFSET" => if let Ok(v) = val.parse::<i64>() { self.clock.offset = v.rem_euclid(24 * 60) },
                 "ADDRESS" => self.address = val.to_string(),
+                "SERVER" => self.server = val.to_string(),
+                "SEEN" => self.seen = val == "1",
+                "NAME" => self.name = val.chars().take(16).collect(),
                 "SAVES" => self.saves = val.to_string(),
                 "CLOUDS" => self.clouds = val == "1",
                 "MOUSE" => self.mouse = val == "1",
@@ -172,8 +182,8 @@ impl Settings {
         let patches: String = self.chosen.iter().map(|(game, names)| format!("PATCHES_{game}={names}\n")).collect();
         let keys: String = KEYS.iter().zip(&self.keys).map(|(k, s)| format!("{}={}\n", k.0, s.name())).collect();
         let pad: String = KEYS.iter().zip(&self.pad).map(|(k, b)| format!("PAD_{}={}\n", k.0, b.string())).collect();
-        format!("VOLUME={}\nSCREEN={}\nFULLSCREEN={}\nSMOOTH={}\nINFO={}\nGBA_COLORS={}\nFILTER={}\nRENDER={}\nCLOCK={}\nCLOCK_OFFSET={}\nADDRESS={}\nSAVES={}\nTRAIL={}\nCLOUDS={}\nMOUSE={}\n{keys}{pad}{patches}",
-            self.volume, SCREENS[self.screen].0, self.full as u8, self.smooth, self.info as u8, self.gba_colors as u8, FILTERS[self.filter].0, ["SDL2", "VULKAN", "3D"][self.render()], CLOCKS[self.clock.mode].0, self.clock.offset, self.address, self.saves, self.trail as u8, self.clouds as u8, self.mouse as u8)
+        format!("VOLUME={}\nSCREEN={}\nFULLSCREEN={}\nSMOOTH={}\nINFO={}\nGBA_COLORS={}\nFILTER={}\nRENDER={}\nCLOCK={}\nCLOCK_OFFSET={}\nADDRESS={}\nSERVER={}\nSEEN={}\nNAME={}\nSAVES={}\nTRAIL={}\nCLOUDS={}\nMOUSE={}\n{keys}{pad}{patches}",
+            self.volume, SCREENS[self.screen].0, self.full as u8, self.smooth, self.info as u8, self.gba_colors as u8, FILTERS[self.filter].0, ["SDL2", "VULKAN", "3D"][self.render()], CLOCKS[self.clock.mode].0, self.clock.offset, self.address, self.server, self.seen as u8, self.name, self.saves, self.trail as u8, self.clouds as u8, self.mouse as u8)
     }
     /// Clouds need to know what is on the screen: not for pictures that are made between two others.
     pub fn clouds_can(&self) -> bool { self.deep || self.smooth != 0 && self.smooth != FRAMEGEN }
@@ -205,7 +215,7 @@ pub enum Press { Key(Scancode), Pad(Button) }
 #[derive(Default)]
 /// Row 0 is the tab bar; the last row leaves the game.
 pub struct Panel { tab: usize, row: usize, waiting: bool,
-    /// The address of the host is being typed.
+    /// The address of the host is being typed, or on its row the name of the player.
     pub typing: bool,
     /// The last address is still there: typing replaces it.
     kept: bool, picker: Option<Child> }
@@ -235,10 +245,12 @@ impl Panel {
     /// The setting on the current row.
     fn item(&self, s: &Settings) -> Option<usize> { self.items(s).get(self.row.checked_sub(1)?).copied() }
 
-    /// Text from the keyboard or the clipboard, for the address.
+    /// Text from the keyboard or the clipboard, for the address or the name.
     pub fn typed(&mut self, text: &str, s: &mut Settings) {
-        if std::mem::take(&mut self.kept) { s.address.clear() }
-        for c in text.chars().filter(|c| c.is_ascii_alphanumeric() || ".:-_[]".contains(*c)) { if s.address.len() < 60 { s.address.push(c) } }
+        let name = self.item(s) == Some(NAME);
+        let (to, others, most) = if name { (&mut s.name, " -_.", 16) } else { (&mut s.address, ".:-_[]", 60) };
+        if std::mem::take(&mut self.kept) { to.clear() }
+        for c in text.chars().filter(|c| c.is_ascii_alphanumeric() || others.contains(*c)) { if to.len() < most { to.push(c) } }
     }
 
     /// Takes the folder that the player chose, once the chooser is closed.
@@ -264,10 +276,11 @@ impl Panel {
         }
         if self.typing {
             match p {
-                Press::Key(Scancode::Backspace) => { self.kept = false; s.address.pop(); }
+                Press::Key(Scancode::Backspace) => { self.kept = false; if self.item(s) == Some(NAME) { s.name.pop() } else { s.address.pop() }; }
                 Press::Key(Scancode::Return | Scancode::KpEnter) | Press::Pad(Button::A) => {
                     self.typing = false;
-                    if !s.address.is_empty() { s.online = Online::Join; s.save() }
+                    if self.item(s) == Some(NAME) { s.name = s.name.trim().into(); s.save() }
+                    else if !s.address.is_empty() { s.online = Online::Join; s.save() }
                 }
                 Press::Key(Scancode::Escape) | Press::Pad(_) => self.typing = false,
                 _ => {}
@@ -315,6 +328,8 @@ impl Panel {
                         HOST => s.online = if s.online == Online::Host { Online::Off } else { Online::Host },
                         JOIN if s.online == Online::Join => s.online = Online::Off,
                         JOIN => (self.typing, self.kept) = (k == Scancode::Return, true),
+                        SEEN => s.seen = !s.seen,
+                        NAME => (self.typing, self.kept) = (k == Scancode::Return, true),
                         RESTORE if k == Scancode::Return => if s.copy > 0 { s.restore = s.copies.get(s.copy - 1).cloned() },
                         RESTORE => s.copy = next(s.copy, s.copies.len() + 1, left),
                         SAVES if k == Scancode::Return => { if self.picker.is_none() { self.picker = pick_folder() } }
@@ -345,7 +360,7 @@ impl Panel {
         let Some(row) = (1..=n + 1).find(|r| { let top = row_at(*r, n) as i32; (top - 3..top + if n > 8 { 6 } else { 11 }).contains(&y) }) else { return Action::Stay };
         self.row = row;
         // The arrow on the left of a value goes back, the rest goes on
-        let k = match self.item(s) { None | Some(SAVES | JOIN..) => Scancode::Return, _ if (96..116).contains(&x) => Scancode::Left, _ => Scancode::Right };
+        let k = match self.item(s) { None | Some(SAVES | JOIN | BEGIN..) => Scancode::Return, _ if (96..116).contains(&x) => Scancode::Left, _ => Scancode::Right };
         self.press(Press::Key(k), s)
     }
 
@@ -387,8 +402,10 @@ impl Panel {
                 TRAIL => ("Rémanence", yes(s.trail).into()),
                 CLOUDS => ("Nuages", if !s.clouds { "< non >" } else if !s.vulkan { "< en Vulkan >" } else if !s.clouds_can() { "< si Fluidité+ >" } else { "< oui >" }.into()),
                 HOST => ("Héberger", yes(s.online == Online::Host).into()),
-                JOIN => ("Rejoindre", if s.online == Online::Join { "< couper >" } else { "< adresse... >" }.into()),
+                JOIN => ("Rejoindre", if s.online == Online::Join { "< couper >" } else { "< code, adresse >" }.into()),
                 BEGIN => ("Partie", if s.can_wait { "automatique" } else if s.online == Online::Host { "< lancer >" } else { "par l'hôte" }.into()),
+                SEEN => ("Visible", yes(s.seen).into()),
+                NAME => ("Pseudo", if s.name.is_empty() { "< aucun >".into() } else { s.name.clone() }),
                 MOUSE => ("Souris", yes(s.mouse).into()),
                 RENDER => ("Rendu", ["< SDL2 >", "< Vulkan >", "< 3D (essai) >"][s.render()].into()),
                 COLORS => ("Couleurs", if s.gba_colors { "< écran GBA >" } else { "< vives >" }.into()),
@@ -424,18 +441,17 @@ impl Panel {
         }
         if items.contains(&JOIN) {
             if self.typing {
-                text(14, 70, "Adresse de l'hôte:", 0x6318);
-                let all = format!("{}_", s.address);
-                text(14, 82, &all.chars().skip(all.len().saturating_sub(28)).collect::<String>(), SELECTED);
-                text(14, 98, "Ctrl+V: coller", 0x4210);
+                let name = self.item(s) == Some(NAME);
+                text(14, 100, if name { "Pseudo:" } else { "Code ami, ou adresse:" }, 0x6318);
+                let all = format!("{}_", if name { &s.name } else { &s.address });
+                text(14, 112, &all.chars().skip(all.len().saturating_sub(28)).collect::<String>(), SELECTED);
+                text(14, 126, "Ctrl+V: coller", 0x4210);
             } else {
-                for (i, l) in s.online_text.lines().take(3).enumerate() { text(14, 70 + 10 * i, &l.chars().take(28).collect::<String>(), 0x6318) }
-                let help = if s.can_wait { ["Puis, dans le jeu: Club", "Link, à l'étage du Centre."] } else { ["Au lancement, le jeu", "redémarre pour tous."] };
-                text(14, 108, help[0], 0x4210);
-                text(14, 118, help[1], 0x4210);
+                for (i, l) in s.online_text.lines().take(3).enumerate() { text(14, 98 + 9 * i, &l.chars().take(28).collect::<String>(), 0x6318) }
+                text(14, 127, if s.can_wait { "En jeu: Club Link, au Centre" } else { "Lancer: le jeu redémarre" }, 0x4210);
             }
         }
-        text(4, 150, if self.typing { "Entrée: se connecter" } else if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else if self.item(s) == Some(RESTORE) { if s.copy > 0 { "Entrée: relancer avec" } else { "Gauche/Droite: choisir" } } else { "Entrée: changer  Échap: jouer" }, 0x4210);
+        text(4, 150, if self.typing { if self.item(s) == Some(NAME) { "Entrée: garder" } else { "Entrée: se connecter" } } else if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else if self.item(s) == Some(RESTORE) { if s.copy > 0 { "Entrée: relancer avec" } else { "Gauche/Droite: choisir" } } else { "Entrée: changer  Échap: jouer" }, 0x4210);
     }
 }
 
@@ -488,7 +504,8 @@ mod tests {
             let tab = std::env::var("PANEL_TAB").map_or(3, |t| t.parse().unwrap());
             let row = std::env::var("PANEL_ROW").map_or(1, |t| t.parse().unwrap());
             (s.copies, s.copy) = (vec!["2026-12-24 12h30m05".into()], 1);
-            Panel { tab, row, ..Panel::default() }.draw(&s, &mut fb, 240);
+            s.online_text = "Code ami : K7P4QX\n1 joueur connecté\nIci : 192.168.100.120:47420".into();
+            Panel { tab, row, typing: std::env::var("PANEL_TYPING").is_ok(), ..Panel::default() }.draw(&s, &mut fb, 240);
             let points: Vec<u8> = fb.iter().flat_map(|c| [c & 31, c >> 5 & 31, c >> 10 & 31].map(|v| (v << 3) as u8)).collect();
             fs::write(f, [b"P6 240 160 255\n".to_vec(), points].concat()).unwrap();
         }
@@ -517,6 +534,16 @@ mod tests {
         assert_eq!(click(40, 140), Action::Quit);
         assert_eq!((s.mouse, s.volume), (true, 20));
         assert!(tab_at(5).0 + tab_at(5).1 <= 240);
+    }
+    #[test]
+    fn a_name_is_typed_and_kept_and_nobody_is_seen_by_default() {
+        let (mut p, mut s) = (Panel { tab: 3, row: 5, ..Panel::default() }, Settings::default());
+        assert!(!s.seen);
+        p.press(Press::Key(Scancode::Return), &mut s);
+        p.typed("Ari\nVOLUME=9 et la suite", &mut s);
+        p.press(Press::Key(Scancode::Return), &mut s);
+        assert_eq!((s.name.as_str(), p.typing, s.online), ("AriVOLUME9 et la", false, Online::Off));
+        assert!(s.text().contains("\nNAME=AriVOLUME9 et la\n"));
     }
     #[test]
     fn an_address_is_typed_over_the_last_one() {
