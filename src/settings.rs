@@ -32,7 +32,8 @@ const MOUSE: usize = 14;
 const HOST: usize = 15;
 const JOIN: usize = 16;
 const BEGIN: usize = 17;
-const FIRST_KEY: usize = 18;
+const RESTORE: usize = 18;
+const FIRST_KEY: usize = 19;
 const FIRST_PATCH: usize = 100; // after the keys
 const KEY_ITEMS: [usize; KEYS.len()] = {
     let (mut all, mut i) = ([FIRST_KEY; KEYS.len()], 0);
@@ -42,7 +43,7 @@ const KEY_ITEMS: [usize; KEYS.len()] = {
 /// Tabs of the panel, and the settings in each of them.
 const TABS: [(&str, &[usize]); 6] = [
     ("Image", &[SCREEN, FULL, COLORS, FILTER, TRAIL, RENDER, CLOUDS]), ("FPS", &[SMOOTH, INFO]),
-    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, MOUSE]), ("Link", &[HOST, JOIN, BEGIN]),
+    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, RESTORE, MOUSE]), ("Link", &[HOST, JOIN, BEGIN]),
     ("Patch", &[]), // `PATCHES`: those of the game
     ("Touches", &KEY_ITEMS),
 ];
@@ -92,6 +93,12 @@ pub struct Settings {
     pub mouse: bool,
     /// Folder of the saves; empty: next to the executable.
     pub saves: String,
+    /// Dated copies of the save, the newest first; the one that is shown (0: none), and the one to go back to.
+    pub copies: Vec<String>,
+    pub copy: usize,
+    pub restore: Option<String>,
+    /// Why it did not work.
+    pub copy_text: String,
     pub clock: Clock,
     /// Whether the game has a clock at all.
     pub has_clock: bool,
@@ -109,7 +116,7 @@ impl Default for Settings {
             volume: 25, screen: 0, full: false, smooth: 0, info: false, gba_colors: false, filter: 0, trail: false, vulkan: false, deep: false, clouds: true, patches: Vec::new(), game: String::new(), chosen: BTreeMap::new(), mouse: false, saves: String::new(), clock: Clock::default(), has_clock: true,
             keys: [X, Z, Backspace, Return, Right, Left, Up, Down, S, A, Tab],
             pad: [P::A, P::B, P::Back, P::Start, P::DPadRight, P::DPadLeft, P::DPadUp, P::DPadDown, P::RightShoulder, P::LeftShoulder, P::Y],
-            path: None,
+            copies: Vec::new(), copy: 0, restore: None, copy_text: String::new(), path: None,
         }
     }
 }
@@ -308,6 +315,8 @@ impl Panel {
                         HOST => s.online = if s.online == Online::Host { Online::Off } else { Online::Host },
                         JOIN if s.online == Online::Join => s.online = Online::Off,
                         JOIN => (self.typing, self.kept) = (k == Scancode::Return, true),
+                        RESTORE if k == Scancode::Return => if s.copy > 0 { s.restore = s.copies.get(s.copy - 1).cloned() },
+                        RESTORE => s.copy = next(s.copy, s.copies.len() + 1, left),
                         SAVES if k == Scancode::Return => { if self.picker.is_none() { self.picker = pick_folder() } }
                         SAVES => s.saves.clear(),
                         COLORS => s.gba_colors = !s.gba_colors,
@@ -371,6 +380,10 @@ impl Panel {
                 INFO => ("Infos (FPS)", yes(s.info).into()),
                 SAVES => ("Sauvegardes", if s.saves.is_empty() { "< à côté du jeu >".into() } else {
                     format!("< {} >", Path::new(&s.saves).file_name().unwrap_or_default().to_string_lossy().chars().take(13).collect::<String>()) }),
+                RESTORE => ("Restaurer", match s.copy.checked_sub(1).and_then(|i| s.copies.get(i)) {
+                    Some(c) => format!("< {}/{} {} >", &c[8..10], &c[5..7], &c[11..16]),
+                    None => if s.copies.is_empty() { "aucune copie" } else { "< non >" }.into(),
+                }),
                 TRAIL => ("Rémanence", yes(s.trail).into()),
                 CLOUDS => ("Nuages", if !s.clouds { "< non >" } else if !s.vulkan { "< en Vulkan >" } else if !s.clouds_can() { "< si Fluidité+ >" } else { "< oui >" }.into()),
                 HOST => ("Héberger", yes(s.online == Online::Host).into()),
@@ -398,11 +411,15 @@ impl Panel {
             if items.len() < 6 { text(14, 108, "Les tiens: dans le fichier", 0x4210); text(14, 118, &format!("{}, à côté du jeu", patches::FILE), 0x4210) }
         }
         match self.item(s) {
-            Some(MOUSE) => {
-                text(14, 114, "Souris: clic = choisir,", 0x4210);
-                text(14, 124, "droit = B, molette = choix", 0x4210);
+            Some(RESTORE) => {
+                let help = if !s.copy_text.is_empty() { &s.copy_text } else if s.copy > 0 { "Le jeu redémarre. L'actuelle\nest copiée avant." } else { "" };
+                for (i, l) in help.lines().take(2).enumerate() { text(14, 122 + 8 * i, l, 0x4210) }
             }
-            Some(CLOCK | HOUR | MINUTE) if !s.has_clock => text(14, 114, "Ce jeu n'a pas d'horloge", 0x4210),
+            Some(MOUSE) => {
+                text(14, 122, "Souris: clic = choisir,", 0x4210);
+                text(14, 130, "droit = B, molette = choix", 0x4210);
+            }
+            Some(CLOCK | HOUR | MINUTE) if !s.has_clock => text(14, 124, "Ce jeu n'a pas d'horloge", 0x4210),
             _ => {}
         }
         if items.contains(&JOIN) {
@@ -418,7 +435,7 @@ impl Panel {
                 text(14, 118, help[1], 0x4210);
             }
         }
-        text(4, 150, if self.typing { "Entrée: se connecter" } else if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else { "Entrée: changer  Échap: jouer" }, 0x4210);
+        text(4, 150, if self.typing { "Entrée: se connecter" } else if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else if self.item(s) == Some(RESTORE) { if s.copy > 0 { "Entrée: relancer avec" } else { "Gauche/Droite: choisir" } } else { "Entrée: changer  Échap: jouer" }, 0x4210);
     }
 }
 
@@ -469,7 +486,9 @@ mod tests {
         if let Ok(f) = std::env::var("PANEL") { // to look at it
             let mut fb = vec![0x5294; 240 * 160];
             let tab = std::env::var("PANEL_TAB").map_or(3, |t| t.parse().unwrap());
-            Panel { tab, row: 1, ..Panel::default() }.draw(&s, &mut fb, 240);
+            let row = std::env::var("PANEL_ROW").map_or(1, |t| t.parse().unwrap());
+            (s.copies, s.copy) = (vec!["2026-12-24 12h30m05".into()], 1);
+            Panel { tab, row, ..Panel::default() }.draw(&s, &mut fb, 240);
             let points: Vec<u8> = fb.iter().flat_map(|c| [c & 31, c >> 5 & 31, c >> 10 & 31].map(|v| (v << 3) as u8)).collect();
             fs::write(f, [b"P6 240 160 255\n".to_vec(), points].concat()).unwrap();
         }
@@ -477,12 +496,23 @@ mod tests {
         assert_eq!(s.saves, "");
     }
     #[test]
+    fn a_copy_of_the_save_is_chosen_then_asked_for() {
+        let (mut p, mut s) = (Panel { tab: 2, row: 6, ..Panel::default() }, Settings::default());
+        s.copies = vec!["2026-12-24 12h30m05".into(), "2026-12-23 09h00m00".into()];
+        let mut press = |k| { p.press(Press::Key(k), &mut s); (s.copy, s.restore.clone()) };
+        assert_eq!(press(Scancode::Return), (0, None));
+        press(Scancode::Right);
+        assert_eq!(press(Scancode::Right), (2, None));
+        assert_eq!(press(Scancode::Return), (2, Some("2026-12-23 09h00m00".into())));
+        assert_eq!(press(Scancode::Right).0, 0);
+    }
+    #[test]
     fn clicks_in_the_panel() {
         let (mut p, mut s) = (Panel::default(), Settings::default());
         let mut click = |x, y| p.click(x, y, &mut s);
         click(tab_at(2).0 as i32 + 5, 8);
-        click(130, row_at(6, 6) as i32 + 3); // mouse
-        click(108, row_at(1, 6) as i32 + 3); // quieter
+        click(130, row_at(7, 7) as i32 + 3); // mouse
+        click(108, row_at(1, 7) as i32 + 3); // quieter
         assert_eq!(click(200, 125), Action::Stay);
         assert_eq!(click(40, 140), Action::Quit);
         assert_eq!((s.mouse, s.volume), (true, 20));

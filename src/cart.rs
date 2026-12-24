@@ -130,6 +130,11 @@ fn local(t: i64) -> libc::tm {
     // SAFETY: both pointers are valid during the call
     unsafe { let mut tm = std::mem::zeroed(); libc::localtime_r(&(t as libc::time_t), &mut tm); tm }
 }
+/// Now, as a file name that sorts by date.
+pub(crate) fn stamp() -> String {
+    let t = local(real_time());
+    format!("{:04}-{:02}-{:02} {:02}h{:02}m{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+}
 
 /// Date and time in BCD: year, month, day, weekday, hour, minute, second.
 fn date(control: u8, tm: libc::tm) -> Vec<u8> {

@@ -1,5 +1,5 @@
 //! SDL2 window, sound, keyboard and save file; plus a headless mode for tests.
-use crate::{apu::RATE, mouse::Mouse, net::{self, Net}, patches, ppu::H, screen, settings::{Action, Online, Panel, print, Press, Settings, FRAMEGEN, KEYS, SCREENS, SMOOTHS}, smooth::{Plan, Smoother}, stage::Stage, vulkan::{Gpu, Source, INFO}, Entry, Gba};
+use crate::{apu::RATE, backup, mouse::Mouse, net::{self, Net}, patches, ppu::H, screen, settings::{Action, Online, Panel, print, Press, Settings, FRAMEGEN, KEYS, SCREENS, SMOOTHS}, smooth::{Plan, Smoother}, stage::Stage, vulkan::{Gpu, Source, INFO}, Entry, Gba};
 use sdl2::{
     audio::{AudioQueue, AudioSpecDesired}, controller::{Axis, Button, GameController}, event::Event, keyboard::{Mod, Scancode}, mouse::MouseButton, pixels::PixelFormatEnum, rect::Rect,
     render::{Texture, TextureCreator, WindowCanvas}, video::{FullscreenType, Window, WindowContext},
@@ -85,6 +85,7 @@ fn title(save: &str) -> String {
 
 fn store_save(path: &Path, g: &mut Gba) {
     if !g.save_dirty { return }
+    if let Err(e) = backup::keep(path, true) { eprintln!("cannot copy {}: {e}", path.display()) }
     match write_save(path, &g.save) {
         Ok(()) => g.save_dirty = false, // otherwise it is tried again
         Err(e) => eprintln!("cannot write save {}: {e}", path.display()),
@@ -154,6 +155,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
             Err(e) => { eprintln!("cannot read save {}: {e}", p.display()); std::process::exit(1) }
         }
     }
+    if let Some(p) = save.as_ref().filter(|_| headless.is_none()) { if let Err(e) = backup::keep(p, false) { eprintln!("cannot copy {}: {e}", p.display()) } }
     match headless {
         Some((frames, out)) => run_headless(&mut g, frames, &out, &keys, &clicks, smooth, series, vulkan, every, deep),
         None => if let Err(e) = run_window(&mut g, save.as_mut().unwrap(), fixed, &title(default_save), online, players) { eprintln!("{e}"); std::process::exit(1) },
@@ -399,6 +401,8 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
                     Action::Stay => {}
                 },
                 None if matches!(press, Press::Key(Scancode::Escape) | Press::Pad(Button::Guide | Button::LeftStick)) => {
+                    (settings.copies, settings.copy) = (backup::list(save), 0);
+                    settings.copy_text.clear();
                     *panel = Some(Panel::default());
                     store_save(save, g);
                 }
@@ -412,6 +416,12 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
             if p.typing != text.is_active() { if p.typing { text.start() } else { text.stop() } }
         }
         connect(g, save, settings, net);
+        if let Some(name) = settings.restore.take() {
+            match restore(g, save, &name) {
+                Ok(()) => { patches::restart(&mut settings.patches); *panel = None }
+                Err(e) => settings.copy_text = e,
+            }
+        }
         // A save given with --save stays where it is
         if settings.saves != saves {
             match if fixed { Ok(()) } else { move_save(save, &settings.saves, g) } {
@@ -566,6 +576,24 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
 }
 
 /// Does what the player asked for in the « Link » tab, and keeps the connection going, even behind the panel.
+/// Starts the game again with an older save. The one of now is copied first.
+fn restore(g: &mut Gba, save: &Path, name: &str) -> Result<(), String> {
+    if g.link.is_some() || g.group.is_some() { return Err("Quitter d'abord la partie à\ndistance.".into()) }
+    store_save(save, g);
+    if g.save_dirty { return Err("Écriture impossible.".into()) }
+    let error = |e: std::io::Error| format!("Copie illisible :\n{e}");
+    let data = backup::read(save, name).map_err(error)?;
+    backup::keep(save, false).map_err(error)?;
+    write_save(save, &data).map_err(error)?;
+    crate::pokemon::install(g, Vec::new());
+    let mut new = g.again(g.rom, true);
+    new.load_save(&data);
+    new.set_width(g.width);
+    new.misses = std::mem::take(&mut g.misses);
+    *g = new;
+    Ok(())
+}
+
 fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(Online, Net)>) {
     if settings.online != net.as_ref().map_or(Online::Off, |n| n.0) {
         if net.take().is_some() { g.plug(None); settings.online_text.clear() }
@@ -692,6 +720,32 @@ mod tests {
         assert_eq!(super::title("Pokemon - Version Rouge Feu (F).sav"), "Pokemon - Version Rouge Feu");
         assert_eq!(super::title("Game v1.2.sav"), "Game v1.2");
     }
+    #[test]
+    fn an_older_save_comes_back_and_the_last_one_is_copied() {
+        let dir = std::env::temp_dir().join(format!("gbasr-restore-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = dir.join("Game.sav");
+        let mut rom = vec![0; 0x200];
+        rom[0x100..0x109].copy_from_slice(b"SRAM_V113");
+        let mut g = crate::Gba::new(Box::leak(rom.into_boxed_slice()), &[]);
+        std::fs::write(&save, b"first").unwrap();
+        crate::backup::keep(&save, false).unwrap();
+        let first = crate::backup::list(&save)[0].clone();
+        std::thread::sleep(std::time::Duration::from_millis(1100)); // names have seconds
+        // Saved in the game, not yet in the file
+        g.save[..6].copy_from_slice(b"second");
+        g.save_dirty = true;
+        g.run_frame();
+        super::restore(&mut g, &save, &first).unwrap();
+        assert_eq!((&g.save[..5], std::fs::read(&save).unwrap(), g.save_dirty), (&b"first"[..], b"first".to_vec(), false));
+        let all = crate::backup::list(&save);
+        assert_eq!((all.len(), &crate::backup::read(&save, &all[0]).unwrap()[..6]), (2, &b"second"[..]));
+        // One that cannot be read changes nothing
+        assert!(super::restore(&mut g, &save, "2020-01-01 00h00m00").is_err());
+        assert_eq!(std::fs::read(&save).unwrap(), b"first");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn saves_change_folder_without_losing_any() {
         let dir = std::env::temp_dir().join(format!("gbasr-saves-{}", std::process::id()));

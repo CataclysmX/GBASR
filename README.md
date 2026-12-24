@@ -78,7 +78,8 @@ peut le copier seul sur un autre PC Linux qui a SDL2.
     - Pokémon Rubis, Saphir, Émeraude, Rouge Feu, Vert Feuille, et les jeux faits à partir d'eux si leur code est resté le même
       (Psychic Adventures) : *Multi Exp* (ceux qui n'ont pas combattu gagnent la moitié, sans message), *Expérience x2* et
       *x4* (les deux ensemble : x8), *Combats rapides* (le jeu avance 4 fois plus vite en combat, la musique reste normale),
-      *Exploration rapide* (2 fois plus vite hors combat). Les deux derniers s'arrêtent pendant une partie à distance ;
+      *Exploration rapide* (2 fois plus vite hors combat), *Transitions rapides* (fondus, portes, entrée en combat : 4 fois).
+      Les trois derniers s'arrêtent pendant une partie à distance ;
     - *Pas de combat sauvage* (Rouge Feu, Émeraude, Saphir, Psychic Adventures), *Courir partout* (les mêmes sauf Saphir ; il
       faut les chaussures de sport), *Coeurs infinis* (Minish Cap).
 
@@ -98,6 +99,9 @@ peut le copier seul sur un autre PC Linux qui a SDL2.
   commun à tous les jeux : *Jeu* > *Sauvegardes* (Entrée pour choisir, avec kdialog ou zenity ; flèches pour revenir au
   défaut), ou `SAVES=` dans les paramètres. Seule la sauvegarde du jeu en cours suit le changement ; un autre fichier déjà
   présent est renommé en `.old.sav`. `--save FICHIER` pour une seule partie.
+- **Copies de sauvegarde** : à chaque lancement, et au plus toutes les 10 minutes quand le jeu sauvegarde, celle d'avant est copiée dans
+  `copies/<jeu>/`, à côté du `.sav`. Les 10 dernières sont gardées, puis une par jour sur 20 jours. Pour revenir en arrière :
+  *Jeu* > *Restaurer*, choisir la date, Entrée ; le jeu redémarre, et la sauvegarde remplacée est copiée avant.
 - Aucun BIOS n'est utilisé ni fourni : `src/bios.rs` réécrit ses fonctions en Rust. Les ROMs, les jeux compilés (qui
   contiennent la ROM) et les sauvegardes sont exclus par `.gitignore`.
 - Le code copié en RAM, ou non découvert, passe par l'interpréteur de secours. Les adresses ROM concernées sont

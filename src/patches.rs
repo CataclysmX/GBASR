@@ -72,6 +72,9 @@ fn code(line: &str) -> Option<(u32, u16)> {
     matches!(a >> 28, 0 | 1).then_some((a, v)).or((matches!(a >> 28, 2 | 3 | 6 | 7 | 8 | 10 | 12) && memory).then_some((a, v)))
 }
 
+/// The console was replaced by a new one: everything is to be given again.
+pub fn restart(all: &mut [Patch]) { for p in all { p.running = false } }
+
 /// Gives the game what the player chose.
 pub fn update(g: &mut Gba, all: &mut [Patch]) {
     if all.iter().all(|p| p.on == p.running) { return }

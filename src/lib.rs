@@ -1,6 +1,7 @@
 //! GBA runtime linked into every recompiled game.
 #![allow(clippy::too_many_arguments)]
 mod apu;
+pub mod backup;
 mod bios;
 pub mod cpu;
 mod field;
