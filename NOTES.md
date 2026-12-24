@@ -75,7 +75,9 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 - **Patchs de Pokémon** (`src/pokemon.rs`). Des crochets : dans la table du code compilé, l'adresse où revient un appel mène
   d'abord à `hook`. Les endroits sont reconnus par leur forme (`places`), pas par version. Vitesse : `CallCallbacks` est rappelé
   plusieurs fois par image, et `Gba::hold` fige écran, son et minuteries pendant les tours ajoutés (un seul tour prend déjà
-  100 lignes sur 228). Un fondu attend que ses couleurs soient affichées : `shown` est effacé entre deux tours. Essayé en combat : Rouge Feu, Émeraude, Saphir, Psychic Adventures. Essai : `--headless` avec `--patch NOM`.
+  100 lignes sur 228). Un fondu attend que ses couleurs soient affichées : `shown` est effacé entre deux tours.
+  Un fondu fait par l'écran (mode 2) bascule son bit de fin à chaque tour : pas de tour ajouté quand il est mis, sinon le jeu se
+  bloque (Ball, attaques Psy). Les 354 attaques ont été jouées une fois avec le patch dans Psychic Adventures. Essayé en combat : Rouge Feu, Émeraude, Saphir, Psychic Adventures. Essai : `--headless` avec `--patch NOM`.
 - **Patchs** (`src/patches.rs`, `src/patches.txt`). Codes en mémoire écrits avant chaque image. La ROM ne change pas : code compilé.
   Pas de combat sauvage = `sWildEncountersDisabled` : essayé en jeu sur Rouge Feu ; Émeraude et Saphir : même code dans la ROM
   seulement. Saphir n'a pas *Courir partout* : adresse de `gMapHeader` à trouver. Essai : `--headless ... --patches`.
