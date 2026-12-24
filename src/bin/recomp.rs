@@ -326,11 +326,16 @@ fn main() {
     let build = out.join("build-tmp");
     fs::create_dir_all(&build).expect("create output directory");
     let out = fs::canonicalize(&out).expect("output directory");
+    // All games share the compiled engine and libraries. Cargo cannot tell the parts of two games apart, except by their
+    // date: one game at a time, and every file written again.
+    let shared = Path::new(ROOT).join("target/games");
+    fs::create_dir_all(&shared).expect("create output directory");
+    let lock = fs::File::create(shared.join("lock")).expect("create lock");
+    lock.lock().expect("wait for the other compilation");
     let write = |p: &str, s: &[u8]| {
         let p = build.join(p);
         fs::create_dir_all(p.parent().unwrap()).expect("create output directory");
-        // Unchanged files keep their date so that cargo does not rebuild them
-        if fs::read(&p).ok().as_deref() != Some(s) { fs::write(&p, s).expect("write output") }
+        fs::write(&p, s).expect("write output");
     };
     let dep = format!("gbasr = {{ path = {ROOT:?} }}\n");
     let (mut it, mut done) = (funcs.iter().peekable(), 0);
@@ -347,17 +352,24 @@ fn main() {
     }
     let parts = |f: &dyn Fn(usize) -> String| (0..PARTS).map(f).collect::<String>();
     write("Cargo.toml", format!(
-        "[package]\nname = \"game\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n[dependencies]\n{dep}{}\n[profile.release]\npanic = \"abort\"\n",
-        parts(&|p| format!("part{p} = {{ path = \"part{p}\" }}\n"))).as_bytes());
+        "[package]\nname = \"game\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n[dependencies]\n{dep}{}\n[profile.release]\npanic = \"abort\"\n{}",
+        parts(&|p| format!("part{p} = {{ path = \"part{p}\" }}\n")),
+        // Optimising the parts takes most of the time, and spares only 5 to 15 % of the processor in the game: the engine counts more
+        parts(&|p| format!("[profile.release.package.part{p}]\nopt-level = 0\n"))).as_bytes());
+    // The same libraries as the engine
+    write("Cargo.lock", &fs::read(Path::new(ROOT).join("Cargo.lock")).unwrap_or_default());
     let save = rom_path.with_extension("sav");
     write("src/main.rs", format!(
         "fn main() {{\n    gbasr::frontend::run(include_bytes!(\"../rom.gba\"), &[{}], {:?}, {:?});\n}}\n",
         parts(&|p| format!("part{p}::TABLE, ")), save.to_str().expect("UTF-8 path"), out.join("misses.txt").to_str().expect("UTF-8 path")).as_bytes());
     write("rom.gba", &r.rom);
     let ok = |c: &mut Command| c.status().unwrap_or_else(|e| panic!("{c:?}: {e}")).success();
-    if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(build.join("Cargo.toml"))) { std::process::exit(1) }
+    if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(build.join("Cargo.toml")).arg("--target-dir").arg(&shared)) { std::process::exit(1) }
     let exe = roms::exe(&out, &name);
-    fs::rename(roms::exe(&build.join("target/release"), "game"), &exe).expect("name the executable");
+    // Copied, then renamed: the old one may be running
+    let new = build.join("game");
+    fs::copy(roms::exe(&shared.join("release"), "game"), &new).and_then(|_| fs::rename(&new, &exe)).expect("name the executable");
+    drop(lock);
     if let Err(e) = fs::remove_dir_all(&build) { eprintln!("cannot delete {}: {e}", build.display()) }
     println!("{}", exe.display());
     if start && !ok(&mut Command::new(fs::canonicalize(exe).expect("executable path"))) { std::process::exit(1) }

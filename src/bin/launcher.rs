@@ -21,9 +21,9 @@ struct Job { child: Child, game: Wait, since: Instant, step: usize, step_at: f32
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Ask { #[default] Nothing, AddAll, Quit }
 
-/// Files that cargo has finished, and the part of the total time spent by then (measured on a Pokémon game).
-// shortcut: with other dependencies the counts change and the bar jumps; measure again then
-const STEPS: [(usize, f32); 7] = [(0, 0.0), (18, 0.05), (22, 0.19), (37, 0.38), (38, 0.40), (54, 0.77), (56, 1.0)];
+/// Steps done (the translation, then each of the 16 parts), and the part of the total time spent by then.
+// shortcut: measured on a Pokémon game with the engine already compiled; the first time, the bar stays longer in the middle
+const STEPS: [(usize, f32); 5] = [(0, 0.0), (1, 0.05), (2, 0.82), (9, 0.87), (17, 0.93)];
 /// How far a compilation is, `time` seconds after its start, when step `step` was reached after `at` seconds. Between two
 /// steps it slows down but never stops nor goes past the next one.
 fn progress(step: usize, at: f32, time: f32) -> f32 {
@@ -162,8 +162,11 @@ impl Launcher {
             }
         };
         if let Some(job) = &mut self.job {
-            let built = fs::read_dir(roms::folder(&job.game.name).join("build-tmp/target/release/deps")).into_iter().flatten().flatten()
-                .filter(|f| f.path().extension().is_some_and(|e| e == "rmeta" || e == "rlib")).count();
+            // What is left from the game before is older
+            let new = |p: &Path| p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < job.since.elapsed()));
+            let parts = fs::read_dir(Path::new(roms::ROOT).join("target/games/release/deps")).into_iter().flatten().flatten().map(|f| f.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "rlib") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("libpart")) && new(p)).count();
+            let built = parts + new(&roms::folder(&job.game.name).join("build-tmp/Cargo.toml")) as usize;
             let step = STEPS.iter().rposition(|s| s.0 <= built).unwrap_or(0);
             if step > job.step { (job.step, job.step_at) = (step, job.since.elapsed().as_secs_f32()) }
             let ok = match job.child.try_wait() { Ok(None) => None, Ok(Some(s)) => Some(s.success()), Err(_) => Some(false) };
@@ -407,8 +410,8 @@ mod tests {
         assert!(!l.press(Scancode::Escape));
         // The bar goes on, and never back
         let mut last = 0.0;
-        for t in 0..400 {
-            let at = [0.0, 2.0, 7.0, 14.0, 24.0, 28.0, 37.0];
+        for t in 0..80 {
+            let at = [0.0, 0.3, 5.7, 6.0, 6.4];
             let time = t as f32 / 10.0;
             let step = at.iter().rposition(|a| *a <= time).unwrap();
             let p = progress(step, at[step], time);

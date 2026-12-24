@@ -8,6 +8,7 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 | Fichier | Rôle |
 |---|---|
 | `src/bin/launcher.rs` | Fenêtre qui liste les jeux, appelle `recomp` par `cargo run`, puis lance l'exécutable |
+| `src/net.rs` | Messages du câble par TCP : l'hôte numérote les invités et relaie ; `TCP=1` pour le banc d'essai de `link.rs` |
 | `src/gift.rs` | Cadeaux : deux consoles sur un câble exact, BIOS du joueur en attente, multiboot ; banc d'essai : `examples/gift.rs` |
 | `src/link.rs` | Câble link à distance pour les Pokémon de 3e génération ; banc d'essai : `examples/link.rs` |
 | `src/roms.rs` | Liste de `roms/` et place de chaque jeu dans `out/`, pour `recomp` et le lanceur |
@@ -32,6 +33,10 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 - **Personnages en morceaux.** Un personnage est souvent fait de plusieurs sprites, découpés autrement à chaque dessin
   (Link). `Scene::groups` les recolle et `whole()` déplace et transforme l'ensemble ; limite : 48x48 pixels.
 - **Sauvegardes.** Elles sont dans `out/<jeu>/` : ne jamais vider ce dossier. `recomp` n'y supprime que `build-tmp`.
+- **Vitesse de compilation.** Le moteur et les bibliothèques compilés sont communs à tous les jeux (`target/games`, 200 Mo,
+  effaçable), avec un verrou : un jeu à la fois. Les morceaux traduits ne sont pas optimisés : Rouge Feu se compile en 7 s
+  au lieu de 37 (16 s la première fois après un changement de `src/`), pour 5 à 15 % de calcul en plus en jeu. Un jeu trop
+  lent : `opt-level = 1` dans `src/bin/recomp.rs` (15 s).
 - **EEPROM.** Une écriture prend 6,5 ms (`eeprom_ready`) ; sans ce délai Carrera Power Slide s'arrête au démarrage.
 - **Personnages des marges.** Le jeu n'éveille que ceux des blocs `pos.x - 2 ..= pos.x + 17`, `pos.y ..= pos.y + 16`
   (`gSaveBlock1.pos`) ; les autres, et ceux des cartes voisines (`gMapGroups`), viennent des données de la carte. Leur
@@ -100,4 +105,6 @@ Après un crash : `coredumpctl list`, et le message dans `journalctl --user | gr
 - Le jeu ferme et rouvre la liaison entre chaque écran, en coupant seulement l'interruption du port (bit 14 de SIOCNT).
 - Un appel BIOS long (décompression) laisse passer les interruptions (`Gba.busy`), sinon la liaison casse aux changements de salle.
 - Essayé le 24/12/2026 : échange complet entre deux Rouge Feu, avec 0 et 6 images de délai aller. À 20 images, la liaison
-  tient mais l'échange n'a pas été mené au bout. Pas essayé : combat, 3 et 4 joueurs, versions différentes, vrai réseau.
+  tient mais l'échange n'a pas été mené au bout. Échange complet aussi par TCP sur le même PC. Pas essayé : combat, 3 et
+  4 joueurs, versions différentes, deux PC.
+- Si le joueur 2 part et que le joueur 3 reste, le jeu ne voit plus le 3 : les numéros doivent se suivre.
