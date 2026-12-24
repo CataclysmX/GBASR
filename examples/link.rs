@@ -2,6 +2,7 @@
 //!   rom N FILE.gba          the ROM of player N
 //!   save N FILE.sav         a copy of this save, which is never written
 //!   store N FILE.sav        (OUTDIR: that of the pictures) write what player N saved to another file
+//!   patch N NAME            turn on a patch of player N
 //!   delay N                 frames that a message takes, one way
 //!   N KEY KEY*COUNT ...     player N presses keys for 8 frames each, then waits 16; WAIT is 60 frames
 //!   sync                    wait until everybody is done
@@ -12,7 +13,7 @@ use std::collections::VecDeque;
 const KEYS: [&str; 10] = ["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"];
 
 /// `net`: with TCP=1, real connections on this computer instead of `wire`.
-struct Player { net: Option<Net>, g: Gba, todo: VecDeque<(u16, u32)>, wire: VecDeque<(u32, Message)>, sent: u32 }
+struct Player { rom: &'static [u8], patches: Vec<gbasr::patches::Patch>, net: Option<Net>, g: Gba, todo: VecDeque<(u16, u32)>, wire: VecDeque<(u32, Message)>, sent: u32 }
 
 fn frame(all: &mut [Player], now: &mut u32, delay: u32) {
     *now += 1;
@@ -49,11 +50,18 @@ fn main() {
                 let mut g = Gba::new(rom, &[]);
                 let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { Net::join("127.0.0.1:47421", &g) });
                 if net.is_none() { g.link = Some(Link::new(all.len())) }
-                all.push(Player { net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
+                all.push(Player { rom, patches: Vec::new(), net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
             }
             "save" => {
                 let (n, f) = rest.split_once(' ').expect("save N FILE");
                 all[n.parse::<usize>().unwrap()].g.load_save(&std::fs::read(f).expect(f));
+            }
+            "patch" => {
+                let (n, name) = rest.split_once(' ').expect("patch N NAME");
+                let p = &mut all[n.parse::<usize>().unwrap()];
+                p.patches = gbasr::patches::all(p.rom, "").into_iter().map(|mut x| { x.on |= x.name == name || p.patches.iter().any(|y| y.on && y.name == x.name); x }).collect();
+                assert!(p.patches.iter().any(|x| x.name == name), "{name}");
+                gbasr::patches::update(&mut p.g, &mut p.patches);
             }
             "store" => {
                 let (n, f) = rest.split_once(' ').expect("store N FILE");
