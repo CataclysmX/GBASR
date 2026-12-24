@@ -36,7 +36,12 @@ fn progress(step: usize, at: f32, time: f32) -> f32 {
 struct Giving { pair: Gift, save: PathBuf, kept: bool, message: String }
 
 #[derive(Default)]
-struct Launcher { gift: Option<PathBuf>, giving: Option<Giving>, games: Vec<Game>, query: String, at: usize, message: String, ask: Ask, queue: VecDeque<Wait>, done: usize, failed: usize, job: Option<Job>, playing: Option<Child> }
+struct Launcher { gift: Option<PathBuf>, giving: Option<Giving>, games: Vec<Game>, query: String, at: usize, message: String, ask: Ask, queue: VecDeque<Wait>, done: usize, failed: usize, job: Option<Job>, playing: Option<Child>, server: Server }
+
+/// The meeting server of `server/`, on this computer only. It stops with the launcher.
+#[derive(Default)]
+struct Server(Option<Child>);
+impl Drop for Server { fn drop(&mut self) { if let Some(c) = &mut self.0 { let _ = c.kill(); let _ = c.wait(); } } }
 
 /// Date of the last change to what the games are made of.
 // shortcut: file dates, so moving between git versions marks games as old; keep a version in each game if it annoys
@@ -110,6 +115,26 @@ impl Launcher {
         }
     }
     /// Writes the texts of the selected game, to translate them.
+    /// Starts the meeting server, or stops it.
+    fn meet(&mut self) {
+        let was = self.server.0.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        self.server = Server::default();
+        if was { self.message = "Serveur de rencontre arrêté.".into(); return }
+        let dir = Path::new(roms::ROOT).join("server");
+        // shortcut: the window waits, some seconds the first time and nothing afterwards
+        let run = || -> Result<Child, String> {
+            let log = "server.log";
+            let ok = Self::start(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(dir.join("Cargo.toml")).arg("--target-dir").arg(dir.join("target")), log, false)
+                .and_then(|mut c| c.wait()).map_err(|e| e.to_string())?.success();
+            if !ok { return Err("Serveur non compilé : voir out/server.log".into()) }
+            let exe = dir.join("target/release").join(format!("gbasr-server{}", std::env::consts::EXE_SUFFIX));
+            let mut c = Self::start(&mut Command::new(exe), log, true).map_err(|e| e.to_string())?;
+            std::thread::sleep(Duration::from_millis(200));
+            if let Ok(Some(_)) = c.try_wait() { return Err("Serveur : déjà lancé ailleurs ? Voir out/server.log".into()) }
+            Ok(c)
+        };
+        self.message = match run() { Ok(c) => { self.server.0 = Some(c); "Serveur lancé : http://127.0.0.1:47421/  F9: arrêter".into() } Err(e) => e };
+    }
     fn texts(&mut self) {
         let Some(g) = self.selected() else { return };
         self.message = match fs::read(&g.rom).map_err(|e| e.to_string()).and_then(|r| text::export(&r, &roms::folder(&g.name), &g.name)) {
@@ -239,6 +264,7 @@ impl Launcher {
             Scancode::F5 if self.gift.is_none() => self.add(false),
             Scancode::F6 if self.gift.is_none() => self.add_all(ask == Ask::AddAll),
             Scancode::F8 => self.queue.clear(),
+            Scancode::F9 => self.meet(),
             Scancode::F7 if self.gift.is_none() => self.texts(),
             Scancode::Delete => if let Some(n) = self.selected().map(|g| g.name.clone()) { self.queue.retain(|w| w.name != n) },
             _ => {}
@@ -281,7 +307,7 @@ impl Launcher {
             _ if !self.message.is_empty() => (self.message.clone(), yellow),
             _ if self.gift.is_some() => ("Entrée: donner le cadeau   Échap: annuler".into(), dark),
             _ if self.selected().is_some_and(|g| g.gift) => ("Entrée: envoyer ce cadeau à un jeu   Échap: quitter".into(), dark),
-            _ => (format!("Entrée: jouer  F5: {}  F6: tout  F7: textes", if old { "mettre à jour" } else { "compiler" }), dark),
+            _ => (format!("Entrée: jouer F5: {} F6: tout F7: textes F9: serveur", if old { "refaire" } else { "compiler" }), dark),
         };
         if let Some(j) = &self.job {
             let part = progress(j.step, j.step_at, j.since.elapsed().as_secs_f32()).min(0.99);
@@ -417,6 +443,16 @@ fn main() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_server_starts_and_stops() {
+        let mut l = Launcher::default();
+        l.press(Scancode::F9);
+        if l.message.contains("ailleurs") { return } // the one of the player
+        assert!(l.message.starts_with("Serveur lancé"), "{}", l.message);
+        assert!(std::net::TcpStream::connect("127.0.0.1:47421").is_ok());
+        l.press(Scancode::F9);
+        assert!(l.server.0.is_none() && std::net::TcpStream::connect("127.0.0.1:47421").is_err());
+    }
     #[test]
     fn a_game_is_found_and_the_list_stays_on_the_screen() {
         let t = |s| SystemTime::UNIX_EPOCH + Duration::from_secs(s);

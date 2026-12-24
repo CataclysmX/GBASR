@@ -1,4 +1,4 @@
-//! Two to four consoles on one cable, for tests. The players and what they do are in a script: cargo run --release --example link -- SCRIPT [DELAY].
+//! Two to four consoles on one cable, for tests. Interpreted: the hooks of `pokemon.rs` need compiled code, see `BENCH` in recomp.rs. The players and what they do are in a script: cargo run --release --example link -- SCRIPT [DELAY].
 //!   rom N FILE.gba          the ROM of player N
 //!   save N FILE.sav         a copy of this save, which is never written
 //!   store N FILE.sav        (OUTDIR: that of the pictures) write what player N saved to another file

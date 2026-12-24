@@ -376,6 +376,11 @@ fn main() {
     write("src/main.rs", format!(
         "fn main() {{\n    gbasr::frontend::run(include_bytes!(\"../rom.gba\"), &[{}], {:?}, {:?});\n}}\n",
         parts(&|p| format!("part{p}::TABLE, ")), save.to_str().expect("UTF-8 path"), out.join("misses.txt").to_str().expect("UTF-8 path")).as_bytes());
+    // For tests, `BENCH=examples/link.rs`: this program with the compiled game (every player must have the same)
+    if let Some(f) = std::env::var_os("BENCH") {
+        let tables = format!("Gba::new(rom, &[{}])", parts(&|p| format!("part{p}::TABLE, ")));
+        write("src/main.rs", fs::read_to_string(f).expect("bench").replace("Gba::new(rom, &[])", &tables).as_bytes());
+    }
     write("rom.gba", &r.rom);
     let ok = |c: &mut Command| c.status().unwrap_or_else(|e| panic!("{c:?}: {e}")).success();
     if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(build.join("Cargo.toml")).arg("--target-dir").arg(&shared)) { std::process::exit(1) }

@@ -36,13 +36,13 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
 - [ ] **Multijoueur à distance** (choix du 24/12/2026). Uniquement à distance, Pokémon d'abord, jusqu'à 4
       joueurs (maximum du câble link), toutes les langues ensemble si le jeu le permet.
       1. fait : câble Pokémon qui supporte le délai (`src/link.rs`), échange réussi entre deux Rouge Feu sur le banc d'essai ;
-      2. à essayer : combat, 3 et 4 joueurs, Rubis/Saphir/Émeraude entre eux et avec Rouge Feu, joueur qui disparaît ;
+      2. fait : combat simple entre deux Rouge Feu, avec et sans patchs. À essayer : 3 et 4 joueurs, Rubis/Saphir/Émeraude entre eux et avec Rouge Feu, joueur qui disparaît ;
       3. fait : tous les autres jeux à câble (`src/group.rs`), chaque PC fait tourner toutes les consoles. Essayé avec Mario
          Kart et Puyo Pop. Restent : « Single-Pak », mode normal 8/32 bits, plus de jeux, deux PC de marques différentes ;
       4. fait : connexion directe par IP et port (`src/net.rs`, onglet Link). À essayer entre deux PC ;
       5. fait : serveur et page des joueurs (`server/`), codes amis, relais sans port à ouvrir ; échange Pokémon réussi à travers
          lui, sur un seul PC. Restent : l'installer sur le serveur de l'utilisateur (HTTPS pour la page, liaison chiffrée
-         pour les jeux), adresse du serveur dans le menu, le lancer depuis le lanceur ;
+         pour les jeux) et l'adresse du serveur dans le menu ;
       6. copie de la sauvegarde avant chaque partie, accélération bloquée pendant la liaison.
 - [ ] **Cadeaux Pokémon** : fait (24/12/2026) dans le lanceur. Restent : réussir avec Émeraude (la sauvegarde d'essai n'est pas
       assez avancée) et Saphir (pas de sauvegarde) ; le vrai câble de `src/gift.rs` n'a que le mode à plusieurs consoles.

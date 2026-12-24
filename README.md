@@ -32,7 +32,7 @@ accolades, puis F5 : le jeu est recompilé avec, sans que la ROM change. Refaire
 
 **Jouer à distance** : Échap, onglet **Link**. L'un choisit *Héberger* et donne son **code ami** ; les autres, *Rejoindre* puis ce
 code. Il faut pour cela le serveur de rencontre, sur cet ordinateur pour le moment :
-`cd server && cargo run --release`. Sa page <http://127.0.0.1:47421/> montre les joueurs connectés, qui héberge et à quel jeu.
+touche F9 du lanceur, qui l'arrête en se fermant (ou `cd server && cargo run --release`). Sa page <http://127.0.0.1:47421/> montre les joueurs connectés, qui héberge et à quel jeu.
 - Le code change à chaque connexion. On n'apparaît sur la page qu'avec *Visible* sur oui (non par défaut), sous le *Pseudo*
   choisi. Un hôte visible y montre son code : tout le monde peut le rejoindre. Aucune adresse IP n'est affichée.
 - Serveur ailleurs : le lancer avec `cargo run --release -- 0.0.0.0:47421`, et mettre `SERVER=son.adresse:47421` dans les
