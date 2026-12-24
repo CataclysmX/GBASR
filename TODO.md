@@ -11,7 +11,7 @@
 
 Ensuite :
 
-Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglable, rendu Vulkan.
+Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglable, rendu Vulkan, lanceur.
 
 - [ ] **Rendu 3D.** Éditeur en jeu : cliquer sur un dessin et choisir sol, mur, arbre ou eau, gardé dans un fichier par
       jeu. Il réglera ce que le programme devine mal (ombre d'un tapis, lit de Minish Cap).
@@ -23,8 +23,6 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
 - [ ] **Lissage.** Restent par étapes : l'aiguille d'horloge presque horizontale, la pixellisation et le quadrillage des
       entrées en combat, les dessins de plus de 32x32, les tuiles animées de 256 couleurs. La génération d'images (`src/flow.rs`) laisse sans mouvement ce
       qu'elle ne reconnaît pas.
-- [ ] **Lanceur** (demandé le 24/12/2026). Un exécutable qui liste les ROM de `roms/` (sous-dossiers compris) et lance le
-      jeu choisi ; s'il n'est pas encore dans `out/`, il le compile d'abord.
 - [ ] **Windows** (demandé le 24/12/2026) : les jeux, `recomp` et le lanceur. `cargo check --target x86_64-pc-windows-gnu`
       ne trouve qu'une erreur dans la bibliothèque (la suite n'est pas vérifiée) : `localtime_r` (`src/cart.rs`), qui est
       `localtime_s` sous Windows, arguments inversés. À prévoir aussi :
@@ -35,7 +33,22 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
       5. essais : `wine` pour démarrer, puis un vrai PC pour Vulkan, le son et la manette.
       Le lanceur et le multijoueur s'écrivent dès le départ sans rien de propre à Linux (liaison par TCP local, pas de
       socket Unix).
-- [ ] **Multijoueur** (câble link) : prochain chantier, à définir (même PC ou réseau).
+- [ ] **Multijoueur à distance** (choix du 24/12/2026). Uniquement à distance, Pokémon d'abord, jusqu'à 4
+      joueurs (maximum du câble link), toutes les langues ensemble si le jeu le permet.
+      1. fait : câble Pokémon qui supporte le délai (`src/link.rs`), échange réussi entre deux Rouge Feu sur le banc d'essai ;
+      2. à essayer : combat, 3 et 4 joueurs, Rubis/Saphir/Émeraude entre eux et avec Rouge Feu, joueur qui disparaît ;
+      3. Mario Kart et les jeux rapides : chaque PC fait tourner tous les jeux, seules les touches passent ; même ROM pour tous ;
+      4. connexion directe par IP et port, si le serveur est en panne ou le joueur invisible ;
+      5. serveur (Rust) et site : joueurs connectés, qui héberge, quel jeu ; on rejoint avec un code ami ; il relaie les
+         données pour qu'il n'y ait pas de port à ouvrir. Jamais de ROM envoyée, jamais d'adresse IP affichée.
+         Code ami tiré au hasard à chaque connexion, invisible par défaut. Tout en local d'abord, puis sur le serveur de
+         l'utilisateur (GitHub Actions peut compiler et déployer, pas héberger) ;
+      6. copie de la sauvegarde avant chaque partie, accélération bloquée pendant la liaison.
+- [ ] **Cadeaux Pokémon** : fait (24/12/2026) dans le lanceur. Restent : réussir avec Émeraude (la sauvegarde d'essai n'est pas
+      assez avancée) et Saphir (pas de sauvegarde) ; le vrai câble de `src/gift.rs` n'a que le mode à plusieurs consoles.
+- [ ] **Archipelago** (demandé le 24/12/2026) : multiworld randomizer, <https://archipelago.gg>. À étudier : quels jeux GBA il
+      gère et pour quelle version de ROM ; se faire passer pour son connecteur BizHawk (lecture et écriture de la mémoire)
+      pour garder son client officiel ; chaque partie donne une ROM modifiée, donc à recompiler ou à interpréter.
 - [ ] **Patchs.** Essayer *Pas de combat sauvage* en jeu sur Émeraude et Saphir ; patchs pour Sonic et Mario Kart ; liste qui défile (11 au plus).
 - [ ] **Souris.** Pas encore compris : la grille de Mario Kart, les listes qui défilent.
 - [ ] **Vulkan.** `src/shaders/draw.comp` refait `View` (`src/ppu.rs`), `search.comp` et `flow.comp`
@@ -46,4 +59,4 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
       2. HDR et écrans à fréquence variable ; choix de la carte quand il y en a plusieurs.
 
 Idées proposées, pas demandées : sauvegardes instantanées, retour en arrière, réglages par jeu, vitesse d'accélération,
-captures d'écran, câble link, vibration et capteurs, codes de triche.
+captures d'écran, vibration et capteurs, codes de triche.

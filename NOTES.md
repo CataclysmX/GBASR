@@ -7,6 +7,10 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 
 | Fichier | Rôle |
 |---|---|
+| `src/bin/launcher.rs` | Fenêtre qui liste les jeux, appelle `recomp` par `cargo run`, puis lance l'exécutable |
+| `src/gift.rs` | Cadeaux : deux consoles sur un câble exact, BIOS du joueur en attente, multiboot ; banc d'essai : `examples/gift.rs` |
+| `src/link.rs` | Câble link à distance pour les Pokémon de 3e génération ; banc d'essai : `examples/link.rs` |
+| `src/roms.rs` | Liste de `roms/` et place de chaque jeu dans `out/`, pour `recomp` et le lanceur |
 | `src/bin/recomp.rs` | Traduit la ROM en Rust et la compile dans `out/<jeu>/` |
 | `src/cpu.rs`, `gba.rs`, `bios.rs`, `apu.rs`, `cart.rs` | Processeur, mémoire, BIOS, son, sauvegardes et horloge |
 | `src/ppu.rs` | Dessin d'une ligne par le processeur (`View`), à l'échelle voulue |
@@ -87,3 +91,13 @@ une tâche dans la case 3 de `gTasks` (0x03004FE0, 40 octets par tâche) : fonct
 suivante 255, donnée n° 1 = numéro de la transition (0 à 10) ; et mettre 3 comme suivante de la tâche 2.
 
 Après un crash : `coredumpctl list`, et le message dans `journalctl --user | grep panicked -A1`.
+
+## Câble link
+
+- Les Pokémon envoient des paquets de 9 échanges (somme de contrôle, puis 8 mots) et ignorent un paquet vide. Chaque
+  console a donc son propre câble virtuel : paquet arrivé, ou paquet vide. L'hôte assemble les rangées de tous.
+- La somme de contrôle rendue au jeu est la sienne : les paquets arrivent en retard, elle ne pourrait pas correspondre.
+- Le jeu ferme et rouvre la liaison entre chaque écran, en coupant seulement l'interruption du port (bit 14 de SIOCNT).
+- Un appel BIOS long (décompression) laisse passer les interruptions (`Gba.busy`), sinon la liaison casse aux changements de salle.
+- Essayé le 24/12/2026 : échange complet entre deux Rouge Feu, avec 0 et 6 images de délai aller. À 20 images, la liaison
+  tient mais l'échange n'a pas été mené au bout. Pas essayé : combat, 3 et 4 joueurs, versions différentes, vrai réseau.

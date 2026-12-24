@@ -1,9 +1,20 @@
 # GBASR – recompilateur statique GBA (Rust)
 
     cargo build --release
+    ./target/release/launcher                  # fenêtre : choisir un jeu, le compiler si besoin, jouer
     ./target/release/recomp                    # choisir dans la liste des jeux de roms/
     ./target/release/recomp --run "metroid fusion"   # chercher par nom, compiler et lancer
     ./target/release/recomp --run chemin/jeu.gba
+
+Le **lanceur** liste les ROM de `roms/` (sous-dossiers compris), les jeux déjà compilés en premier. Taper cherche par nom ;
+Entrée, double clic ou A joue, en compilant d'abord s'il le faut ; F5 ou X met le jeu dans la file de compilation. F6 ou Y
+(deux fois) y met tous ceux de la liste qui ne sont pas prêts : chercher d'abord pour n'en prendre qu'une partie. Suppr en
+retire un, F8 la vide. Elle attend la fin d'une partie en cours, et s'arrête sous 5 Go libres. « ancien » : `src/` a changé depuis la
+compilation, le jeu marche quand même. En cas d'échec, voir `out/launcher.log`.
+
+**Cadeaux Pokémon** : choisir une ROM « Distribution » dans le lanceur, puis le jeu compilé qui le reçoit. La sauvegarde
+d'avant est copiée à côté (`….avant-cadeau.sav`). *Aura Mew* accepte les jeux français ; *10th Anniversary* veut un jeu
+anglais.
 
 `recomp` traduit le code ARM/Thumb de la ROM en Rust, puis le compile avec le runtime (`src/`). Chaque jeu a son
 dossier et son exécutable : `out/<nom du jeu>/<nom du jeu>`. Les fichiers de compilation
