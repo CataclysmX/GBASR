@@ -1,0 +1,26 @@
+# Patches of each game: `== `, its code and version, then as in the file of the player (README.md).
+
+== BPRF0
+[Pas de combat sauvage]
+320386DC 0001
+- 320386DC 0000
+# gMapHeader.allowRunning
+[Courir partout]
+22036E14 0200
+
+== BPEF0
+[Pas de combat sauvage]
+32038C00 0001
+- 32038C00 0000
+[Courir partout]
+22037332 0004
+
+== AXPF1
+[Pas de combat sauvage]
+3202FF7C 0001
+- 3202FF7C 0000
+
+== BZMP0
+# gSave.stats: maxHealth to health
+[Coeurs infinis]
+C2002AEB 0001

@@ -1,0 +1,269 @@
+#version 450
+// The same drawing as `View` in ppu.rs, one invocation per output pixel. Integers only, so that both give the
+// same picture: any change there must be made here too. Compiled by src/shaders/build.sh.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer Data { uint d[]; };
+layout(std430, binding = 1) writeonly buffer Picture { uint picture[]; };
+// at_*: position in `d`. at_glow: frame with its margins already filled, or -1. layers: those of the map, or -1. at_tiles: `Tiles`, or -1.
+layout(push_constant) uniform Push { int width, s, at_pal, at_obj, at_list, at_glow, field_x, field_y, layers, at_tiles; };
+
+const int LINE = 80, VRAM = 160 * LINE, FIELD = VRAM + 0x18000 / 4, COLS = 76, ROWS = 22, LEFT = 23;
+const int CLEAR = 0x8000;
+
+int X, row, y, l, e; // output column and row, GBA line, its registers, margin
+
+int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+int fmod(int a, int b) { return a - fdiv(a, b) * b; }
+int io(int i) { return int(d[l + i]); }
+int s16(int v) { return bitfieldExtract(v, 0, 16); }
+int byte(int a) { return int(bitfieldExtract(d[VRAM + (a >> 2)], (a & 3) * 8, 8)); }
+int half16(int a) { return byte(a) | byte(a + 1) << 8; }
+int color(int i) { return int(bitfieldExtract(d[at_pal + io(72) * 256 + (i >> 1)], (i & 1) * 16, 16)) & 0x7FFF; }
+int snap(int mosaic) { return mosaic > 1 ? mosaic * s : 1; }
+ivec2 mosaic(bool on, int shift) {
+    int m = io(0x26) >> shift;
+    return on ? ivec2((m & 15) + 1, (m >> 4 & 15) + 1) : ivec2(1);
+}
+int from(int ofs, int base) { return fmod(ofs - base + 256, 512) - 256; }
+
+int entry(int bg, int x, int yy, int hofs, int vofs) {
+    int col = fdiv(x + from(hofs, field_x), 8) + LEFT;
+    int r = fdiv(yy + from(vofs, field_y), 8);
+    if (col < 0 || col >= COLS || r < 0 || r >= ROWS) return 0;
+    uint w = d[FIELD + (r * COLS + col) * 2 + (bg == 3 ? 1 : 0)];
+    return int(bg == 2 ? w >> 16 : w & 0xFFFF);
+}
+
+int luma(int c) { return (c & 31) + 2 * (c >> 5 & 31) + (c >> 10 & 31); }
+// Color of a pixel of the picture on a text background, and its entry in the map: `text_pixel`
+// An animated tile: 9 offsets, 9 others in the next drawing, the part done, the next drawing (8 words), 64 movements, the mates of its 16 colors
+int text_pixel(int bg, int x, int yy, int hofs, int vofs, bool next, out int en) {
+    int c = io(4 + bg);
+    ivec2 m = mosaic((c & 0x40) != 0, 0);
+    int wide = c >> 14 & 1, tall = c >> 15 & 1;
+    int ty = yy - yy % m.y + vofs;
+    int ahead = fmod(hofs - io(8 + bg * 2) + 256, 512) - 256;
+    int sx = x - e;
+    x = (x + 1024 - e) % 512;
+    int tx = x - x % m.x + hofs;
+    if (layers >= 0 && (layers >> bg & 1) != 0 && (sx + ahead < 0 || sx + ahead >= 240)) en = entry(bg, sx, yy - yy % m.y, hofs, vofs);
+    else {
+        int page = (tx >> 8 & wide) + ((ty >> 8 & tall) << wide);
+        en = half16(((c >> 8 & 31) * 0x800 + page * 0x800 + ((ty >> 3 & 31) * 32 + (tx >> 3 & 31)) * 2) & 0xFFFF);
+    }
+    int px = (en & 0x400) != 0 ? 7 - (tx & 7) : tx & 7;
+    int py = (en & 0x800) != 0 ? 7 - (ty & 7) : ty & 7;
+    int base = (c >> 2 & 3) * 0x4000;
+    if ((c & 0x80) != 0) {
+        int a = base + (en & 0x3FF) * 64 + py * 8 + px;
+        int p = a < 0x10000 ? byte(a) : 0;
+        return p != 0 ? color(p) : CLEAR;
+    }
+    int a = base + (en & 0x3FF) * 32 + py * 4 + px / 2;
+    int two = a < 0x10000 ? byte(a) : 0;
+    if (next && a < 0x10000) {
+        int at = int(d[at_tiles + a / 32]);
+        if (at >= 0) two = int(bitfieldExtract(d[at + 19 + py], (px >> 1) * 8, 8));
+    }
+    int p = two >> ((px & 1) * 4) & 15;
+    p = p != 0 ? (en >> 12) * 16 + p : 0;
+    en |= (p & 15) << 16;
+    return p != 0 ? color(p) : CLEAR;
+}
+
+int text(int bg) {
+    int v = (io(8 + bg * 2) & 511) * s + io(48 + bg * 2);
+    int hofs = fmod(fdiv(v, s), 512), part = fmod(v, s);
+    v = (io(9 + bg * 2) & 511) * s + io(49 + bg * 2) + row % s;
+    int vofs = fmod(fdiv(v, s), 512), down = fmod(v, s);
+    int c = io(4 + bg);
+    if (!((c >> 14 & 1) == 1 || layers >= 0 && bg > 0) && (X < e * s || X >= (e + 240) * s)) return CLEAR;
+    int en, x = (X + part) / s;
+    int found = text_pixel(bg, x, y, hofs, vofs, false, en);
+    if (at_tiles < 0 || (c & 0x80) != 0 || mosaic((c & 0x40) != 0, 0) != ivec2(1)) return found;
+    int tile = (c >> 2 & 3) * 512 + (en & 0x3FF);
+    int at = tile < 2048 ? int(d[at_tiles + tile]) : -1;
+    if (at < 0) return found;
+    // An animated tile: `moved`
+    bvec2 turned = bvec2((en & 0x400) != 0, (en & 0x800) != 0);
+    int px = (x + 1024 - e + hofs) & 7, py = (y + vofs) & 7;
+    uint cell = d[at + 27 + (turned.y ? 7 - py : py) * 8 + (turned.x ? 7 - px : px)];
+    int dx = int(cell & 15) - 4, dy = int(cell >> 4 & 15) - 4;
+    int two[2], of[2], here = en;
+    for (int n = 0; n < 2; n++) {
+        int nx = fdiv(X + part + int(d[at + n * 9 + 4 + (turned.x ? -dx : dx)]), s), ny = fdiv(y * s + down + int(d[at + n * 9 + 4 + (turned.y ? -dy : dy)]), s);
+        two[n] = text_pixel(bg, clamp(nx, 0, width), clamp(ny, 0, 159), hofs, vofs, n == 1, of[n]);
+    }
+    int p = two[0], q = two[1], done = int(d[at + 18]);
+    int mates = int(d[at + 91 + (here >> 16)]);
+    if (mates != 0xFFFF && (dx != 0 || dy != 0)) {
+        bool a = (of[0] >> 12 & 15) == (here >> 12 & 15) && (mates >> (of[0] >> 16) & 1) != 0;
+        bool b = (of[1] >> 12 & 15) == (here >> 12 & 15) && (mates >> (of[1] >> 16) & 1) != 0;
+        if (!a || !b) return a ? p : b ? q : found;
+    }
+    if (p == q) return p;
+    if (p == CLEAR || q == CLEAR || abs(luma(p) - luma(q)) > 24) return done < 128 ? p : q;
+    int mix = 0;
+    for (int k = 0; k < 15; k += 5) mix |= ((p >> k & 31) * (256 - done) + (q >> k & 31) * done + 128 >> 8) << k;
+    return mix;
+}
+
+int affine_axis(int k, int i, int x, int back, int sub) {
+    int p = s16(io(0x10 + k * 8 + i * 2)), q = s16(io(0x11 + k * 8 + i * 2));
+    int slope = p * s + io(56 + k * 4 + 2 + i) * sub;
+    // Rust rounds this division toward zero, like GLSL
+    return (io(44 + k * 2 + i) - back * q + io(56 + k * 4 + i) * sub / s + fdiv(x * slope, s * s)) >> 8;
+}
+ivec2 affine_at(int bg) {
+    int k = bg - 2, x = X - e * s;
+    ivec2 m = mosaic((io(4 + bg) & 0x40) != 0, 0);
+    x -= fmod(x, snap(m.x));
+    int back = y % m.y, sub = m.y > 1 ? 0 : row % s;
+    return ivec2(affine_axis(k, 0, x, back, sub), affine_axis(k, 1, x, back, sub));
+}
+int affine(int bg) {
+    int c = io(4 + bg), size = 128 << (c >> 14);
+    ivec2 t = affine_at(bg);
+    if ((c & 0x2000) != 0) t &= size - 1;
+    if (t.x < 0 || t.y < 0 || t.x >= size || t.y >= size) return CLEAR;
+    int tile = byte(((c >> 8 & 31) * 0x800 + (t.y >> 3) * (size >> 3) + (t.x >> 3)) & 0xFFFF);
+    int p = byte(((c >> 2 & 3) * 0x4000 + tile * 64 + (t.y & 7) * 8 + (t.x & 7)) & 0xFFFF);
+    return p != 0 ? color(p) : CLEAR;
+}
+int bitmap(int mode) {
+    int page = mode != 3 && (io(0) & 0x10) != 0 ? 0xA000 : 0;
+    ivec2 size = mode == 5 ? ivec2(160, 128) : ivec2(240, 160), t = affine_at(2);
+    if (t.x < 0 || t.y < 0 || t.x >= size.x || t.y >= size.y) return CLEAR;
+    int i = t.y * size.x + t.x;
+    if (mode != 4) return half16(page + i * 2) & 0x7FFF;
+    int p = byte(page + i);
+    return p != 0 ? color(p) : CLEAR;
+}
+
+int obj_pixel(int cnt, int a0, int a2, int w, int tx, int ty) {
+    int deep = a0 >> 13 & 1;
+    int stride = (cnt & 0x40) != 0 ? (w / 8) << deep : 32;
+    int base = 0x10000 + (((a2 & 0x3FF) + (ty >> 3) * stride + ((tx >> 3) << deep)) & 0x3FF) * 32;
+    return deep != 0 ? byte(0x10000 + ((base + (ty & 7) * 8 + (tx & 7)) & 0x7FFF))
+        : byte(base + (ty & 7) * 4 + (tx & 7) / 2) >> ((tx & 1) * 4) & 15;
+}
+// Drawing between two steps of an animation: `Drawing` in flow.rs
+int drawn(int at, int w, int h, int col, int r) {
+    uint cell = d[at + 9 + (r / s) * w + col / s];
+    int x = fdiv(col + int(d[at + int(cell >> 8 & 15)]), s), yy = fdiv(r + int(d[at + int(cell >> 12 & 15)]), s);
+    return x < 0 || yy < 0 || x >= w || yy >= h ? 0 : int(d[at + 9 + yy * w + x] & 255);
+}
+
+// Color of a point of an object, 0 if there is nothing
+int object(int cnt, int o, int col, int r) {
+    int w = int(d[o + 2]), h = int(d[o + 3]), bw = int(d[o + 4]), bh = int(d[o + 5]);
+    int a0 = int(d[o + 6]), a1 = int(d[o + 7]), at = int(d[o + 13]);
+    int tx, ty;
+    if ((a0 & 0x100) != 0) {
+        int dx = col - bw / 2 * s, dy = r - bh / 2 * s;
+        tx = (fdiv(int(d[o + 9]) * dx + int(d[o + 10]) * dy, s) >> 8) + w / 2;
+        ty = (fdiv(int(d[o + 11]) * dx + int(d[o + 12]) * dy, s) >> 8) + h / 2;
+    } else { tx = col / s; ty = r / s; }
+    if (tx < 0 || ty < 0 || tx >= w || ty >= h) return 0;
+    if ((a0 & 0x100) == 0) {
+        if ((a1 & 0x1000) != 0) tx = w - 1 - tx;
+        if ((a1 & 0x2000) != 0) ty = h - 1 - ty;
+    }
+    return at >= 0 ? drawn(at, w, h, col, r) : obj_pixel(cnt, a0, int(d[o + 8]), w, tx, ty);
+}
+
+// Sprites, then characters in the margins. Returns the color; priority, blending and window.
+int objects(int cnt, out int prio, out bool semi, out bool window) {
+    int c = CLEAR;
+    prio = 4; semi = false; window = false;
+    if ((cnt & 0x1000) == 0) return c;
+    int sx = X - e * s, first = int(d[at_list + y]), end = int(d[at_list + y + 1]);
+    for (int n = first; n < end; n++) {
+        int o = at_obj + int(d[at_list + 161 + n]) * 16;
+        int left = int(d[o]), top = int(d[o + 1]), w = int(d[o + 2]), h = int(d[o + 3]), bw = int(d[o + 4]), bh = int(d[o + 5]);
+        int r = row - top;
+        if (sx < left || sx >= left + bw * s || r < 0 || r >= bh * s) continue;
+        int a0 = int(d[o + 6]), a1 = int(d[o + 7]), a2 = int(d[o + 8]), at = int(d[o + 13]), colors = int(d[o + 14]);
+        if (colors >= 0) {
+            if (prio <= 2) continue;
+            int p = drawn(at, w, h, sx - left, r);
+            if (p != 0) { c = int(d[colors + p]); prio = 2; semi = false; }
+            continue;
+        }
+        if ((cnt & 7) > 2 && (a2 & 0x3FF) < 512) continue;
+        ivec2 m = mosaic((a0 & 0x1000) != 0, 8);
+        r = max(r - row % snap(m.y), 0);
+        int col = max(sx - fmod(sx, snap(m.x)) - left, 0);
+        int p = object(cnt, o, col, r);
+        if (p == 0) continue;
+        int gfx = a0 >> 10 & 3, pr = a2 >> 10 & 3;
+        if (gfx == 2) { window = true; continue; }
+        if (pr < prio) { c = color(256 + ((a0 & 0x2000) != 0 ? p : (a2 >> 12) * 16 + p)); prio = pr; semi = gfx == 1; }
+    }
+    return c;
+}
+
+bool inside(int i, int p) {
+    int r = io(0x20 + i), a = (r >> 8) * s + io(64 + i * 2), b = (r & 255) * s + io(65 + i * 2);
+    return a <= b ? a <= p && p < b : p >= a || p < b;
+}
+
+// Beside its color, what show.frag must know about a point: bit 16 when known, then information in front of everything (2),
+// sprite (8)
+int about(int cnt, int layer, int prio) {
+    int k = 1;
+    if ((cnt & 7) < 3 && prio == 0 && layer != 5) k |= 2;
+    if (layer == 4) k |= 8;
+    return k << 16;
+}
+
+int pixel() {
+    int cnt = io(0), mode = cnt & 7;
+    if ((cnt & 0x80) != 0) return 0x7FFF;
+    int prio; bool semi, window;
+    int obj_color = objects(cnt, prio, semi, window), first_prio = prio;
+    int sx = clamp(X - e * s, 0, 240 * s - 1);
+    int mask = 0x3F;
+    if (cnt >> 13 != 0) {
+        if ((cnt >> 13 & 1) != 0 && inside(2, row) && inside(0, sx)) mask = io(0x24);
+        else if ((cnt >> 14 & 1) != 0 && inside(3, row) && inside(1, sx)) mask = io(0x24) >> 8;
+        else if ((cnt & 0x8000) != 0 && window) mask = io(0x25) >> 8;
+        else mask = io(0x25);
+    }
+    ivec2 top[2] = ivec2[2](ivec2(color(0), 5), ivec2(color(0), 5)); // color, layer: 4 = sprite, 5 = backdrop
+    int n = 0;
+    bool obj = obj_color != CLEAR && (mask & 0x10) != 0;
+    for (int k = 0; k < 16 && n < 2; k++) {
+        int i = k & 3;
+        if ((cnt >> (8 + i) & 1) == 0 || (io(4 + i) & 3) != k >> 2) continue;
+        if (obj && prio <= k >> 2) { top[n++] = ivec2(obj_color, 4); obj = false; }
+        if (n < 2 && (mask >> i & 1) != 0) {
+            int c = mode == 0 || mode == 1 && i < 2 ? text(i) : mode == 1 && i == 2 || mode == 2 && i >= 2 ? affine(i)
+                : mode >= 3 && mode <= 5 && i == 2 ? bitmap(mode) : CLEAR;
+            if (c != CLEAR) top[n++] = ivec2(c, i);
+        }
+    }
+    if (obj && n < 2) top[n] = ivec2(obj_color, 4);
+    int bld = io(0x28), effect = bld >> 6 & 3, L = top[0].y;
+    bool second = (bld >> (8 + top[1].y) & 1) != 0 && L != 5;
+    bool first = (bld >> L & 1) != 0 && (mask & 0x20) != 0;
+    ivec3 a = ivec3(top[0].x, top[0].x >> 5, top[0].x >> 10) & 31, b = ivec3(top[1].x, top[1].x >> 5, top[1].x >> 10) & 31;
+    if (L == 4 && semi && second || first && effect == 1 && second)
+        a = (a * min(io(0x29) & 31, 16) + b * min(io(0x29) >> 8 & 31, 16)) >> 4;
+    else if (first && effect == 2) a += (31 - a) * min(io(0x2A) & 31, 16) >> 4;
+    else if (first && effect == 3) a -= a * min(io(0x2A) & 31, 16) >> 4;
+    a = min(a, 31);
+    return a.x | a.y << 5 | a.z << 10 | about(cnt, L, L == 4 ? first_prio : L == 5 ? 4 : io(4 + L) & 3);
+}
+
+void main() {
+    X = int(gl_GlobalInvocationID.x); row = int(gl_GlobalInvocationID.y);
+    if (X >= width * s || row >= 160 * s) return;
+    y = row / s; l = y * LINE; e = (width - 240) / 2;
+    int c;
+    if (at_glow >= 0 && (X < e * s || X >= (e + 240) * s)) {
+        int i = y * width + X / s;
+        c = int(bitfieldExtract(d[at_glow + (i >> 1)], (i & 1) * 16, 16));
+    } else c = pixel();
+    picture[row * width * s + X] = uint(c);
+}

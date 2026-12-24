@@ -1,0 +1,14 @@
+[package]
+name = "gbasr"
+version = "0.1.0"
+edition = "2021"
+default-run = "recomp"
+
+[dependencies]
+sdl2 = "0.37"
+libc = "0.2"
+font8x8 = "0.3"
+ash = "0.38"
+
+[profile.release]
+panic = "abort"

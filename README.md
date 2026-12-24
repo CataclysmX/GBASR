@@ -1,0 +1,66 @@
+# GBASR – recompilateur statique GBA (Rust)
+
+    cargo build --release
+    ./target/release/recomp                    # choisir dans la liste des jeux de roms/
+    ./target/release/recomp --run "metroid fusion"   # chercher par nom, compiler et lancer
+    ./target/release/recomp --run chemin/jeu.gba
+
+`recomp` traduit le code ARM/Thumb de la ROM en Rust, puis le compile avec le runtime (`src/`). Chaque jeu a son
+dossier et son exécutable : `out/<nom du jeu>/<nom du jeu>`. Les fichiers de compilation
+sont supprimés à la fin. Il est autonome, ROM incluse (ne pas le distribuer) : on
+peut le copier seul sur un autre PC Linux qui a SDL2.
+
+- En jeu, **Échap** (Guide ou clic du stick gauche à la manette) ouvre les paramètres, communs à tous les jeux et
+  rangés par onglets : Image, FPS, Son, Jeu, Patchs, Touches (Gauche/Droite sur la barre du haut, Tab, L1/R1, ou la souris).
+  - **Écran** : 3:2, 16:9, 21:9, 31:9, 32:9 ou forme de la fenêtre. Les marges prolongent les décors quand le jeu
+    le permet, sinon elles affichent un halo. Les Pokémon de 3e génération et Minish Cap (Europe) y dessinent leur
+    vraie carte. Rouge Feu, Émeraude et Saphir 1.1 (France) y montrent aussi les personnages ;
+  - **Couleurs** : vives, ou comme sur l'écran de la GBA. **Filtre** : contours lissés, grille LCD, ou
+    *flou GBA* (les pixels se fondent un peu entre eux, comme sur la vraie dalle ; à combiner avec *écran GBA*) ;
+  - **Rémanence** : l'ancienne image s'efface en douceur, comme sur la dalle lente de la GBA. Ce qui clignote pour paraître
+    transparent le devient ; en échange, les mouvements laissent une légère traînée ;
+  - **Rendu** : *SDL2*, l'image est dessinée par le processeur ; ou *Vulkan*, par la carte graphique, à la finesse de
+    la fenêtre (Vulkan 1.3 ; retour à SDL2 en cas de problème) ;
+    *3D (essai)* garde l'image et la caméra du jeu, et l'éclaire : ombres courtes, toutes dans le même sens, et volumes
+    arrondis (vue de dessus : Pokémon, Zelda). Vue de côté (Sonic) : sol en épaisseur. Piste (Mario
+    Kart) : sol net sur toute la largeur. Ce qui est debout vient de la carte du jeu
+    (Pokémon, Minish Cap) ; il est deviné dans les autres, avec des erreurs. Menus plein écran, combats et jeux
+    déjà en 3D gardent l'image normale. Pas d'images générées dans ce mode. L'eau reflète
+    les arbres et les maisons au bord ;
+  - **Nuages** : leur ombre passe sur le sol, en extérieur. Avec le rendu *3D*, ou *Vulkan* et *Fluidité* ou *Fluidité+* ;
+  - **Lissage** : dessine les mouvements à la fréquence de l'écran (144 Hz par exemple), plus finement qu'un pixel GBA.
+    Les fondus, les volets des transitions et les animations des petits personnages (jusqu'à 32x32) sont lissés aussi.
+    *Fluidité* : 1 image de retard (17 ms), pour les jeux déjà à 60 images/s. *Fluidité+* : lisse aussi les jeux à
+    30 et 20 images/s, 3 images de retard (50 ms). *Fluidité++* : génère en plus des images pour les jeux qui
+    redessinent tout l'écran (3D, vidéos), 4 images de retard (67 ms), avec parfois des défauts autour des objets ;
+  - **Infos (FPS)** : temps de dessin (et de la carte graphique avec Vulkan), images/s de l'écran, du jeu (et sa vitesse), images différentes par seconde (Animation).
+  - **Heure** (Émeraude, Saphir, Rubis…) : *réelle* ; *réelle x2*, qui part de l'heure du lancement et avance deux fois
+    plus vite ; ou *manuelle*, à régler, qui avance ensuite normalement, même jeu fermé ;
+  - **Patchs** : ceux du jeu lancé, tous éteints au départ, et le choix est gardé pour chaque jeu. Fournis : *Pas de combat sauvage*
+    (Rouge Feu, Émeraude, Saphir), *Courir partout* (Rouge Feu, Émeraude ; il faut les chaussures de sport), *Coeurs infinis*
+    (Minish Cap). Pour en ajouter, créer `patchs.txt` à côté du jeu, puis le relancer :
+
+        [Nom du patch]
+        32002AEA 0018
+        - 32002AEA 0008
+
+    Ce sont des codes CodeBreaker non chiffrés (types 2, 3, 6, 7, 8, A), pour la bonne version du jeu. La ligne avec `-`, facultative,
+    est écrite quand on éteint le patch. Les patchs qui changent la ROM (IPS, BPS, type 5) ne marchent pas : le code est déjà compilé ;
+  - **Souris** (onglet Jeu) : un clic choisit une ligne de menu ou passe un texte, clic droit = B, molette = haut/bas. Marche avec les menus à
+    curseur ; dans les menus très animés (grille de Mario Kart) ou qui défilent, le clic peut ne rien faire. Pendant un fondu, il attend ;
+  - **Touches** : clavier et manette (branchement à chaud, le stick gauche sert de croix).
+- La sauvegarde (`.sav`, même format que mGBA) est à côté de l'exécutable, dans `out/<jeu>/` : la recompilation la garde,
+  mais supprimer ce dossier la supprime. S'il n'y en a pas, celle qui est à côté de la ROM y est copiée. Pour un dossier
+  commun à tous les jeux : *Jeu* > *Sauvegardes* (Entrée pour choisir, avec kdialog ou zenity ; flèches pour revenir au
+  défaut), ou `SAVES=` dans les paramètres. Seule la sauvegarde du jeu en cours suit le changement ; un autre fichier déjà
+  présent est renommé en `.old.sav`. `--save FICHIER` pour une seule partie.
+- Aucun BIOS n'est utilisé ni fourni : `src/bios.rs` réécrit ses fonctions en Rust. Les ROMs, les jeux compilés (qui
+  contiennent la ROM) et les sauvegardes sont exclus par `.gitignore`.
+- Le code copié en RAM, ou non découvert, passe par l'interpréteur de secours. Les adresses ROM concernées sont
+  notées dans `out/<jeu>/misses.txt` ; relancer `recomp` sur le jeu les compile.
+- Tests : `./test.sh` (télécharge les ROMs de jsmolka/gba-tests) et `./test-games.sh` (Mario Kart, Crazy Taxi, Sonic Advance, Minish Cap et trois
+  Pokémon de `roms/`, toutes les images lissées et comparées entre processeur et carte graphique).
+- Paramètres : `~/.local/share/gbasr/settings.txt`. Pour reprendre le développement : `NOTES.md` et `TODO.md`.
+
+Sauvegardes gérées : SRAM, Flash 64K/128K, EEPROM 512 o/8 Ko (détectées dans la ROM), et horloge RTC.
+Non géré : câble link, capteurs (gyroscope, solaire, vibration), timings exacts au cycle.

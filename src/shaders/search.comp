@@ -1,0 +1,116 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The same search as `Flow::new` in flow.rs: any change there must be made here too. Once for each new pair of pictures,
+// in five passes. The groups of 64 share the work on a block, or take 64 pixels. Compiled by build.sh.
+layout(local_size_x = 64) in;
+#include "flow.glsl"
+
+const int REACH = 8, WIDE = REACH * 2 + 1;
+shared uint best;
+shared uint sums[11];
+
+// Shorter movements first, then as Rust compares pairs: x, then y
+uint key(uint cost, ivec2 v) { return cost + uint(abs(v.x) + abs(v.y)) * 2u << 12 | uint(v.x + 32) << 6 | uint(v.y + 32); }
+ivec2 unkey(uint k) { return ivec2(k >> 6 & 63u, k & 63u) - 32; }
+
+int small(int which, ivec2 p) {
+    int w = width / 2;
+    return int(picture[moves + SMALL + which * w * (H / 2) + clamp(p.y, 0, H / 2 - 1) * w + clamp(p.x, 0, w - 1)]);
+}
+
+void halve(int i) {
+    int w = width / 2, n = w * (H / 2);
+    if (i == 0) picture[moves + SUM] = 0u;
+    if (i >= n * 2) return;
+    int at = i < n ? at_a : at_b, k = i % n;
+    ivec2 p = ivec2(k % w, k / w) * 2;
+    picture[moves + SMALL + i] = uint(luma(get(at, p)) + luma(get(at, p + ivec2(1, 0))) + luma(get(at, p + ivec2(0, 1))) + luma(get(at, p + ivec2(1)))) / 4u;
+}
+
+void search(int block, int me) {
+    if (me == 0) best = 0xFFFFFFFFu;
+    sums[me % 11] = 0u;
+    barrier();
+    ivec2 at = ivec2(block % cols(), block / cols()) * B - 4;
+    for (int k = me; k < WIDE * WIDE; k += 64) {
+        ivec2 v = ivec2(k % WIDE, k / WIDE) - REACH;
+        uint cost = 0u;
+        for (int i = 0; i < 64; i++) {
+            ivec2 p = at / 2 + ivec2(i & 7, i >> 3);
+            cost += uint(abs(small(0, p - v) - small(1, p + v)));
+        }
+        atomicMin(best, key(cost, v));
+    }
+    barrier();
+    // Then to the pixel; the last of the eleven is no movement at all
+    ivec2 rough = unkey(best) * 2;
+    for (int k = 0; k < 10; k++) {
+        ivec2 v = k == 9 ? ivec2(0) : rough + ivec2(k % 3, k / 3) - 1;
+        uint cost = 0u;
+        for (int i = me; i < 256; i += 64) {
+            ivec2 p = at + ivec2(i & 15, i >> 4);
+            cost += uint(abs(luma(get(at_a, p - v)) - luma(get(at_b, p + v))));
+        }
+        atomicAdd(sums[k], cost);
+    }
+    barrier();
+    if (me != 0) return;
+    uint least = 0xFFFFFFFFu, moved = 0u;
+    for (int k = 0; k < 10; k++) {
+        uint c = key(sums[k], k == 9 ? ivec2(0) : rough + ivec2(k % 3, k / 3) - 1);
+        if (c < least) { least = c; moved = sums[k]; }
+    }
+    // A wrong movement is much uglier than a missing one: it must be clearly better than none
+    bool good = moved < 2560u && moved * 3u < sums[9] * 2u;
+    picture[moves + FOUND + block] = good ? pack(unkey(least)) : 0u;
+    atomicAdd(picture[moves + SUM], good ? moved : sums[9]);
+}
+
+// Vectors unlike all their neighbors are mistakes: take the one closest to the others
+void correct(int i) {
+    int rows = H / B;
+    if (i >= cols() * rows) return;
+    ivec2 at = ivec2(i % cols(), i / cols()), low = max(at - 1, 0), high = min(at + 1, ivec2(cols(), rows) - 1);
+    ivec2 chosen = ivec2(0);
+    int least = 0x7FFFFFFF;
+    for (int y = low.y; y <= high.y; y++) for (int x = low.x; x <= high.x; x++) {
+        ivec2 v = unpack(picture[moves + FOUND + y * cols() + x]);
+        int far = 0;
+        for (int q = low.y; q <= high.y; q++) for (int p = low.x; p <= high.x; p++) {
+            ivec2 u = abs(v - unpack(picture[moves + FOUND + q * cols() + p]));
+            far += u.x + u.y;
+        }
+        if (far < least) { least = far; chosen = v; }
+    }
+    picture[moves + HALF + i] = pack(chosen);
+}
+
+// Outlines that did not move, at each point and then around it
+void outline(int i) {
+    if (i >= width * H) return;
+    ivec2 p = ivec2(i % width, i / width);
+    ivec3 a = ivec3(luma(get(at_a, p)), luma(get(at_a, p + ivec2(1, 0))), luma(get(at_a, p + ivec2(0, 1))));
+    ivec3 b = ivec3(luma(get(at_b, p)), luma(get(at_b, p + ivec2(1, 0))), luma(get(at_b, p + ivec2(0, 1))));
+    bool ea = max(abs(a.x - a.y), abs(a.x - a.z)) > 20, eb = max(abs(b.x - b.y), abs(b.x - b.z)) > 20;
+    picture[moves + EDGE + i] = uint(a == b ? int(ea) : -int(ea || eb));
+}
+void fix(int i) {
+    if (i >= width * H) return;
+    ivec2 p = ivec2(i % width, i / width);
+    int n = 0, sum = 0;
+    for (int y = max(p.y - 4, 0); y <= min(p.y + 4, H - 1); y++) for (int x = max(p.x - 4, 0); x <= min(p.x + 4, width - 1); x++) {
+        int f = int(picture[moves + EDGE + y * width + x]);
+        n += int(f > 0);
+        sum += f;
+    }
+    picture[moves + STILL + i] = uint(n >= 10 && sum > 0);
+}
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (pass == 1) search(int(gl_WorkGroupID.x), int(gl_LocalInvocationID.x));
+    else if (pass == 0) halve(i);
+    else if (pass == 2) correct(i);
+    else if (pass == 3) outline(i);
+    else fix(i);
+}

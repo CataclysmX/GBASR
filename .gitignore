@@ -1,0 +1,17 @@
+# Compiled
+target/
+# Compiled games: each one contains its ROM
+out*/
+misses.txt
+# Files of the games, and any BIOS: never in the project
+roms/
+*.gba
+*.agb
+*.zip
+*.7z
+*bios*.bin
+*bios*.rom
+gba_bios*
+# Saves
+*.sav
+*.sav.tmp

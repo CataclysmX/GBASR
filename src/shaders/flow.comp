@@ -1,0 +1,70 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The same picture as `Flow::between` in flow.rs: any change there must be made here too. First pass: the movement of
+// each GBA pixel, written after the picture. Second pass: one invocation per output pixel. Compiled by build.sh.
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "flow.glsl"
+
+const uint CUT = 14u;
+
+// Halves go away from zero, as in Rust
+int nearest(float v) { int i = int(v); precise float rest = abs(v - float(i)); return rest >= 0.5 ? i + (v < 0.0 ? -1 : 1) : i; }
+ivec2 way(ivec2 v, float t, float scale) {
+    precise float x = float(v.x) * 2.0 * t * scale, y = float(v.y) * 2.0 * t * scale;
+    return ivec2(nearest(x), nearest(y));
+}
+int cost(ivec2 at, ivec2 v) {
+    const ivec2 near[5] = ivec2[5](ivec2(0), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    ivec2 p = at - way(v, t, 1.0), q = at + way(v, 1.0 - t, 1.0);
+    int sum = 0;
+    for (int i = 0; i < 5; i++) sum += abs(luma(get(at_a, p + near[i])) - luma(get(at_b, q + near[i])));
+    return sum;
+}
+
+ivec2 movement(ivec2 p) {
+    int i = p.y * width + p.x;
+    if (picture[moves + STILL + i] != 0u || cost(p, ivec2(0)) == 0) return ivec2(0);
+    const ivec2 around[4] = ivec2[4](ivec2(0), ivec2(-1, 0), ivec2(0, -1), ivec2(-1));
+    ivec2 block = (p + B / 2) / B, best = ivec2(0);
+    int least = 0x7FFFFFFF;
+    for (int k = 0; k < 4; k++) {
+        ivec2 b = block + around[k];
+        if (b.x < 0 || b.y < 0 || b.x >= cols() || b.y >= H / B) continue;
+        ivec2 v = unpack(picture[moves + HALF + b.y * cols() + b.x]);
+        int c = cost(p, v);
+        if (c < least) { least = c; best = v; }
+    }
+    return best;
+}
+
+int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (pass == 0) {
+        if (p.x >= width || p.y >= H) return;
+        picture[moves + p.y * width + p.x] = pack(movement(p));
+        return;
+    }
+    if (p.x >= width * s || p.y >= H * s) return;
+    // Nothing in common between the two pictures: no moment in between
+    if (picture[moves + SUM] / uint(cols() * (H / B) * 256) > CUT) {
+        picture[p.y * width * s + p.x] = uint(get(t < 1.0 ? at_a : at_b, p / s));
+        return;
+    }
+    ivec2 v = unpack(picture[moves + p.y / s * width + p.x / s]);
+    ivec2 i = p + way(v, -t, float(s)), j = p + way(v, 1.0 - t, float(s));
+    int a = get(at_a, ivec2(fdiv(i.x, s), fdiv(i.y, s))), b = get(at_b, ivec2(fdiv(j.x, s), fdiv(j.y, s))), c = a;
+    if (a != b) {
+        // Something hidden on one side: mixing would show ghosts
+        if (abs(luma(a) - luma(b)) > 24) c = t < 0.5 ? a : b;
+        else {
+            c = 0;
+            for (int k = 0; k < 15; k += 5) {
+                precise float x = float(a >> k & 31), y = float(b >> k & 31), mixed = x + (y - x) * t;
+                c |= nearest(mixed) << k;
+            }
+        }
+    }
+    picture[p.y * width * s + p.x] = uint(c);
+}
