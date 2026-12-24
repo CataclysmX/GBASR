@@ -143,7 +143,7 @@ impl Hacks {
             // A fade made by the screen itself (mode 2) flips its "finished" bit at each turn, and only the next picture reads
             // it: with an even number of turns it would never end
             let last = look::<1>(g, p.fade + 9) & 0b1011 == 0b1010;
-            if self.turns < most && !last && line < 200 && g.link.is_none() {
+            if self.turns < most && !last && line < 200 && !g.linked() {
                 // The same press must not count twice: newKeys and newAndRepeatedKeys
                 let keys = p.main as usize + 0x2E & 0x7FFF;
                 g.iwram[keys..keys + 4].fill(0);
@@ -196,7 +196,11 @@ mod tests {
         assert_eq!((g.next, g.r[1]), (p.message, 7));
         // Another turn in a fight, but not once a fade of the screen is finished: only the next picture sees it
         let p = Places { again: 0x0800_0100, game: 0x0800_0180, main: 0x0300_0000, battle: 0x0300_0100, fade: 0x0200_0200, shown: 0x0200_0210, result: 1, ..p };
-        for (mode, next) in [(0b0010, p.game), (0b1010, 0x0800_0200)] {
+        // Nor while the cable is used; plugged in only, it changes nothing
+        for (mode, port, next) in [(0b0010, 0, p.game), (0b1010, 0, 0x0800_0200), (0b0010, 0x6000, 0x0800_0200)] {
+            g.plug(Some(crate::link::Link::new(0)));
+            g.wr16(0x0400_0134, 0);
+            g.wr16(0x0400_0128, port);
             g.hacks = Some(Box::new(Hacks { on: vec![Hack::Battles], p, turns: 0, scene: false, free: None, old: (0..3).map(|i| (i, entries[i])).collect() }));
             g.iwram[0x100] = 2;
             g.ewram[0x209] = mode;

@@ -91,6 +91,8 @@ impl Link {
         }
     }
     /// The host starts a transfer.
+    /// The game is using the cable, and not only plugged in.
+    pub(crate) fn in_use(&self) -> bool { self.open }
     pub(crate) fn begin(&mut self, now: u64) { if self.id == 0 && self.open { self.at = now + 2_620 * PLAYERS as u64 } }
 
     pub(crate) fn wait(&mut self) { self.at += GAP }

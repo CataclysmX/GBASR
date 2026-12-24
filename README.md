@@ -32,7 +32,7 @@ accolades, puis F5 : le jeu est recompilé avec, sans que la ROM change. Refaire
 
 **Jouer à distance** : Échap, onglet **Link**. L'un choisit *Héberger* et donne son adresse ; les autres, *Rejoindre*. Par
 Internet, l'hôte doit ouvrir le port TCP 47420 sur sa box et donner son adresse publique. La sauvegarde d'avant la dernière
-connexion est dans `….avant-link.sav`. Pas d'accélération pendant ce temps. La connexion n'est pas chiffrée : n'héberger
+connexion est dans `….avant-link.sav`. Pas d'accélération pendant que le jeu se sert du câble. La connexion n'est pas chiffrée : n'héberger
 que pour des gens de confiance. Au lancement du jeu : `--host`, `--join ADRESSE`.
 
 - *Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude* : chacun joue de son côté, puis va au Club Link à l'étage d'un
@@ -79,7 +79,7 @@ peut le copier seul sur un autre PC Linux qui a SDL2.
       (Psychic Adventures) : *Multi Exp* (ceux qui n'ont pas combattu gagnent la moitié, sans message), *Expérience x2* et
       *x4* (les deux ensemble : x8), *Combats rapides* (le jeu avance 4 fois plus vite en combat, la musique reste normale),
       *Exploration rapide* (2 fois plus vite hors combat), *Transitions rapides* (fondus, portes, entrée en combat : 4 fois).
-      Les trois derniers s'arrêtent pendant une partie à distance ;
+      Les trois derniers s'arrêtent pendant un échange ou un combat à distance ;
     - *Pas de combat sauvage* (Rouge Feu, Émeraude, Saphir, Psychic Adventures), *Courir partout* (les mêmes sauf Saphir ; il
       faut les chaussures de sport), *Coeurs infinis* (Minish Cap).
 

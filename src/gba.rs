@@ -327,6 +327,8 @@ impl Gba {
         self.link_set();
     }
     pub(crate) fn take_code(&mut self) -> (Vec<u32>, Vec<Entry>) { (std::mem::take(&mut self.index), std::mem::take(&mut self.entries)) }
+    /// Playing with others right now: going faster would lose them.
+    pub(crate) fn linked(&self) -> bool { self.group.is_some() || self.link.as_ref().is_some_and(|l| l.in_use()) }
     /// The port is in the mode for several consoles.
     pub(crate) fn multi(&self) -> bool { self.io[0x94] & 0x3000 == 0x2000 && self.io[0x9A] & 0x8000 == 0 }
     /// After any write to the registers of the port.

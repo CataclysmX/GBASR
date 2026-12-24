@@ -489,7 +489,7 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
         let keys = (0..10).fold(0, |a, i| a | (held(i) as u16) << i);
         if keys != 0 { mouse.stop(); mouse_keys = 0 }
         g.set_keys(keys | mouse_keys);
-        let turbo = held(10) && g.link.is_none() && g.group.is_none(); // the others would not follow
+        let turbo = held(10) && !g.linked();
         smoother.framegen = settings.smooth == FRAMEGEN && !turbo && !g.deep;
         // Smoothing: as many pictures as the display can show, and the game follows the clock
         let hz = output.window().display_index().and_then(|d| video.current_display_mode(d)).map_or(60, |m| if m.refresh_rate > 0 { m.refresh_rate as u32 } else { 60 });
