@@ -17,11 +17,18 @@ d'avant est copiée à côté (`….avant-cadeau.sav`). *BUUJ - Top 10 (FRE)* fa
 entre dix Pokémon ; *Aura Mew* accepte les jeux français ; *10th Anniversary* veut un jeu
 anglais.
 
-**Jouer à distance** (Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude) : Échap, onglet **Link**. L'un choisit
-*Héberger* et donne son adresse ; les autres, *Rejoindre*. Puis, dans le jeu, le Club Link à l'étage d'un Centre Pokémon ;
-l'hôte confirme. Par Internet, l'hôte doit ouvrir le port TCP 47420 sur sa box et donner son adresse publique. La sauvegarde
-d'avant la dernière connexion est dans `….avant-link.sav`. Pas d'accélération pendant ce temps. Aussi au lancement du jeu :
-`--host`, `--join ADRESSE`. La connexion n'est pas chiffrée : n'héberger que pour des gens de confiance.
+**Jouer à distance** : Échap, onglet **Link**. L'un choisit *Héberger* et donne son adresse ; les autres, *Rejoindre*. Par
+Internet, l'hôte doit ouvrir le port TCP 47420 sur sa box et donner son adresse publique. La sauvegarde d'avant la dernière
+connexion est dans `….avant-link.sav`. Pas d'accélération pendant ce temps. La connexion n'est pas chiffrée : n'héberger
+que pour des gens de confiance. Au lancement du jeu : `--host`, `--join ADRESSE`.
+
+- *Pokémon Rubis, Saphir, Rouge Feu, Vert Feuille, Émeraude* : chacun joue de son côté, puis va au Club Link à l'étage d'un
+  Centre Pokémon ; l'hôte confirme.
+- *Les autres jeux qui ont un mode câble* (« Multi-Pak », une cartouche par joueur), jusqu'à 4 : quand tous sont connectés,
+  l'hôte choisit *Partie : lancer*, et le jeu redémarre pour tous. Il faut la même version de GBASR partout, et chacun doit
+  avoir dans `roms/` les jeux de tous les joueurs (rien à faire si c'est le même). Les sauvegardes sont envoyées aux autres
+  joueurs. Les touches ont quelques images de retard, selon la connexion ; les patchs sont coupés pendant la partie. Le mode à
+  une seule cartouche (« Single-Pak ») et l'adaptateur sans fil ne marchent pas.
 
 `recomp` traduit le code ARM/Thumb de la ROM en Rust, puis le compile avec le runtime (`src/`). Chaque jeu a son
 dossier et son exécutable : `out/<nom du jeu>/<nom du jeu>`. Les fichiers de compilation

@@ -9,6 +9,7 @@ pub mod frontend;
 mod cart;
 mod gba;
 pub mod gift;
+pub mod group;
 pub mod link;
 mod mouse;
 pub mod net;

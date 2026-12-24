@@ -31,7 +31,8 @@ const CLOUDS: usize = 13;
 const MOUSE: usize = 14;
 const HOST: usize = 15;
 const JOIN: usize = 16;
-const FIRST_KEY: usize = 17;
+const BEGIN: usize = 17;
+const FIRST_KEY: usize = 18;
 const FIRST_PATCH: usize = 100; // after the keys
 const KEY_ITEMS: [usize; KEYS.len()] = {
     let (mut all, mut i) = ([FIRST_KEY; KEYS.len()], 0);
@@ -41,7 +42,7 @@ const KEY_ITEMS: [usize; KEYS.len()] = {
 /// Tabs of the panel, and the settings in each of them.
 const TABS: [(&str, &[usize]); 6] = [
     ("Image", &[SCREEN, FULL, COLORS, FILTER, TRAIL, RENDER, CLOUDS]), ("FPS", &[SMOOTH, INFO]),
-    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, MOUSE]), ("Link", &[HOST, JOIN]),
+    ("Jeu", &[VOLUME, CLOCK, HOUR, MINUTE, SAVES, MOUSE]), ("Link", &[HOST, JOIN, BEGIN]),
     ("Patch", &[]), // `PATCHES`: those of the game
     ("Touches", &KEY_ITEMS),
 ];
@@ -61,7 +62,12 @@ pub struct Settings {
     pub address: String,
     /// How the connection goes; one line or two.
     pub online_text: String,
-    pub has_link: bool,
+    /// The game can wait for the others (Pokémon): each player starts and stops when they want.
+    pub can_wait: bool,
+    /// The host begins, for the other games.
+    pub begin: bool,
+    /// Begin by itself with so many players.
+    pub players: usize,
     pub volume: i32,
     pub screen: usize,
     pub full: bool,
@@ -99,7 +105,7 @@ impl Default for Settings {
         use Button as P;
         use Scancode::*;
         Settings {
-            online: Online::Off, address: String::new(), online_text: String::new(), has_link: true,
+            online: Online::Off, address: String::new(), online_text: String::new(), can_wait: false, begin: false, players: 0,
             volume: 25, screen: 0, full: false, smooth: 0, info: false, gba_colors: false, filter: 0, trail: false, vulkan: false, deep: false, clouds: true, patches: Vec::new(), game: String::new(), chosen: BTreeMap::new(), mouse: false, saves: String::new(), clock: Clock::default(), has_clock: true,
             keys: [X, Z, Backspace, Return, Right, Left, Up, Down, S, A, Tab],
             pad: [P::A, P::B, P::Back, P::Start, P::DPadRight, P::DPadLeft, P::DPadUp, P::DPadDown, P::RightShoulder, P::LeftShoulder, P::Y],
@@ -298,7 +304,7 @@ impl Panel {
                         FIRST_PATCH.. => s.turn_patch(item - FIRST_PATCH),
                         CLOUDS => s.clouds = !s.clouds,
                         MOUSE => s.mouse = !s.mouse,
-                        HOST | JOIN if !s.has_link => {}
+                        BEGIN => s.begin = !s.can_wait && s.online == Online::Host,
                         HOST => s.online = if s.online == Online::Host { Online::Off } else { Online::Host },
                         JOIN if s.online == Online::Join => s.online = Online::Off,
                         JOIN => (self.typing, self.kept) = (k == Scancode::Return, true),
@@ -369,6 +375,7 @@ impl Panel {
                 CLOUDS => ("Nuages", if !s.clouds { "< non >" } else if !s.vulkan { "< en Vulkan >" } else if !s.clouds_can() { "< si Fluidité+ >" } else { "< oui >" }.into()),
                 HOST => ("Héberger", yes(s.online == Online::Host).into()),
                 JOIN => ("Rejoindre", if s.online == Online::Join { "< couper >" } else { "< adresse... >" }.into()),
+                BEGIN => ("Partie", if s.can_wait { "automatique" } else if s.online == Online::Host { "< lancer >" } else { "par l'hôte" }.into()),
                 MOUSE => ("Souris", yes(s.mouse).into()),
                 RENDER => ("Rendu", ["< SDL2 >", "< Vulkan >", "< 3D (essai) >"][s.render()].into()),
                 COLORS => ("Couleurs", if s.gba_colors { "< écran GBA >" } else { "< vives >" }.into()),
@@ -399,16 +406,16 @@ impl Panel {
             _ => {}
         }
         if items.contains(&JOIN) {
-            if !s.has_link { text(14, 62, "Pas encore pour ce jeu:", 0x4210); text(14, 72, "Pokémon Rubis à Émeraude.", 0x4210) }
-            else if self.typing {
-                text(14, 62, "Adresse de l'hôte:", 0x6318);
+            if self.typing {
+                text(14, 70, "Adresse de l'hôte:", 0x6318);
                 let all = format!("{}_", s.address);
-                text(14, 74, &all.chars().skip(all.len().saturating_sub(28)).collect::<String>(), SELECTED);
-                text(14, 90, "Ctrl+V: coller", 0x4210);
+                text(14, 82, &all.chars().skip(all.len().saturating_sub(28)).collect::<String>(), SELECTED);
+                text(14, 98, "Ctrl+V: coller", 0x4210);
             } else {
-                for (i, l) in s.online_text.lines().take(3).enumerate() { text(14, 62 + 10 * i, &l.chars().take(28).collect::<String>(), 0x6318) }
-                text(14, 98, "Puis, dans le jeu: Club", 0x4210);
-                text(14, 108, "Link, à l'étage du Centre.", 0x4210);
+                for (i, l) in s.online_text.lines().take(3).enumerate() { text(14, 70 + 10 * i, &l.chars().take(28).collect::<String>(), 0x6318) }
+                let help = if s.can_wait { ["Puis, dans le jeu: Club", "Link, à l'étage du Centre."] } else { ["Au lancement, le jeu", "redémarre pour tous."] };
+                text(14, 108, help[0], 0x4210);
+                text(14, 118, help[1], 0x4210);
             }
         }
         text(4, 150, if self.typing { "Entrée: se connecter" } else if self.row == 0 { "Gauche/Droite: onglet" } else if self.item(s) == Some(SAVES) { "Entrée: choisir  >: défaut" } else { "Entrée: changer  Échap: jouer" }, 0x4210);

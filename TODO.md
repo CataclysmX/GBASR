@@ -37,7 +37,8 @@ Fait : manettes, écrans larges (16:9 à 32:9), ajout d'images, horloge réglabl
       joueurs (maximum du câble link), toutes les langues ensemble si le jeu le permet.
       1. fait : câble Pokémon qui supporte le délai (`src/link.rs`), échange réussi entre deux Rouge Feu sur le banc d'essai ;
       2. à essayer : combat, 3 et 4 joueurs, Rubis/Saphir/Émeraude entre eux et avec Rouge Feu, joueur qui disparaît ;
-      3. Mario Kart et les jeux rapides : chaque PC fait tourner tous les jeux, seules les touches passent ; même ROM pour tous ;
+      3. fait : tous les autres jeux à câble (`src/group.rs`), chaque PC fait tourner toutes les consoles. Essayé avec Mario
+         Kart et Puyo Pop. Restent : « Single-Pak », mode normal 8/32 bits, plus de jeux, deux PC de marques différentes ;
       4. fait : connexion directe par IP et port (`src/net.rs`, onglet Link). À essayer entre deux PC ;
       5. serveur (Rust) et site : joueurs connectés, qui héberge, quel jeu ; on rejoint avec un code ami ; il relaie les
          données pour qu'il n'y ait pas de port à ouvrir. Jamais de ROM envoyée, jamais d'adresse IP affichée.

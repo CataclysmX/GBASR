@@ -1,5 +1,5 @@
 //! Machine state, memory map, I/O, DMA, timers, interrupts, save memory and the dispatcher.
-use crate::{apu::Apu, cart::{Clock, Eeprom, Rtc}, cpu::{self, Waits}, field::{Field, World}, gift::Wire, link::Link, smooth::Scene, Entry};
+use crate::{apu::Apu, cart::{Clock, Eeprom, Rtc}, cpu::{self, Waits}, field::{Field, World}, gift::Wire, group::Group, link::Link, smooth::Scene, Entry};
 use std::collections::BTreeSet;
 
 const VBLANK: u16 = 1;
@@ -83,6 +83,10 @@ pub struct Gba {
     dma: [Dma; 4],
     pub link: Option<Link>,
     pub(crate) wire: Option<Wire>,
+    /// The consoles of the other players.
+    pub group: Option<Box<Group>>,
+    /// Nobody looks at this console: it draws nothing.
+    pub(crate) blind: bool,
     pub(crate) multiboot: Option<[u32; 2]>,
     pub(crate) stop_at: u64,
 
@@ -123,7 +127,7 @@ impl Gba {
             rom, index, entries, misses: BTreeSet::new(), codes: Vec::new(), jumped: true, pipe: [0; 2], pipe_at: 0,
             ewram: vec![0; 0x40000], iwram: vec![0; 0x8000], vram: vec![0; 0x18000], pal: [0; 0x400], oam: [0; 0x400],
             io: [0; 0x200], affine: [[0; 2]; 2], fb: vec![0; 240 * 160], width: 240, edges: [0; 4], smooth: false, deep: false, scene: Scene::default(), video_dirty: true, world: World::default(), field: None, video_at: 1006, in_hblank: false,
-            frame_done: false, apu: Apu::default(), audio_at: 512, timers: Default::default(), dma: Default::default(), link: None, wire: None, multiboot: None, stop_at: u64::MAX,
+            frame_done: false, apu: Apu::default(), audio_at: 512, timers: Default::default(), dma: Default::default(), link: None, wire: None, group: None, blind: false, multiboot: None, stop_at: u64::MAX,
             save_kind, save: vec![0xFF; size], save_dirty: false,
             flash_state: 0, flash_id: false, flash_erase: false, flash_bank: 0,
             eeprom: Eeprom::default(), eeprom_ready: 0, rtc: has(b"SIIRTC_V").then(Rtc::default), clock: Clock::default(),
@@ -248,7 +252,7 @@ impl Gba {
             self.in_hblank = true;
             self.video_at += 226;
             self.io[2] |= 2;
-            if line < 160 { self.render_line(line as usize); self.dma_trigger(2) }
+            if line < 160 { if !self.blind { self.render_line(line as usize) } self.dma_trigger(2) }
             if stat & 0x10 != 0 { self.irq(HBLANK) }
             return;
         }
@@ -304,7 +308,17 @@ impl Gba {
         if self.io[0x94] & 0x4000 != 0 { self.irq(SERIAL) }
     }
     /// Plugs or unplugs the cable; the port of the game may already be open.
-    pub fn plug(&mut self, link: Option<Link>) { self.link = link; self.link_set() }
+    pub fn plug(&mut self, link: Option<Link>) {
+        if let Some(mut g) = self.group.take() {
+            self.wire = None;
+            self.io[0x94] &= !0x80; // the transfer that was going on will not end
+            self.clock.fixed = None;
+            if let Some((index, entries)) = g.compiled.take() { (self.index, self.entries) = (index, entries) }
+        }
+        self.link = link;
+        self.link_set();
+    }
+    pub(crate) fn take_code(&mut self) -> (Vec<u32>, Vec<Entry>) { (std::mem::take(&mut self.index), std::mem::take(&mut self.entries)) }
     /// The port is in the mode for several consoles.
     pub(crate) fn multi(&self) -> bool { self.io[0x94] & 0x3000 == 0x2000 && self.io[0x9A] & 0x8000 == 0 }
     /// After any write to the registers of the port.
@@ -435,6 +449,7 @@ impl Gba {
         }
     }
     pub fn set_keys(&mut self, pressed: u16) {
+        if let Some(g) = &mut self.group { g.mine = pressed; return }
         self.io[0x98] = !pressed & 0x3FF;
         let c = self.io[0x99];
         let k = c & 0x3FF;
@@ -622,7 +637,26 @@ impl Gba {
         self.run();
         self.stop_at = u64::MAX;
     }
+    /// The same for consoles that share one time.
+    pub(crate) fn run_until(&mut self, at: u64) {
+        self.stop_at = at;
+        while self.now() < at { self.frame_done = false; self.run() }
+        self.stop_at = u64::MAX;
+    }
+    /// A console that has just been turned on, with the compiled code of this one if it plays the same game.
+    pub(crate) fn again(&self, rom: &'static [u8], compiled: bool) -> Gba { let code: &[&[Entry]] = if compiled { &[&self.entries] } else { &[] }; Gba::new(rom, code) }
+    /// What recognises the compiled code of this game.
+    pub(crate) fn compiled(&self) -> u64 { self.entries.iter().fold(0, |h, e| (h ^ e.0 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)) }
+    /// Everything that decides what this console will do.
+    pub(crate) fn state(&self, hash: impl Fn(u64, &[u8]) -> u64, h: u64) -> u64 {
+        let h = [&self.ewram[..], &self.iwram, &self.save].into_iter().fold(h, &hash);
+        let h = self.r[..15].iter().fold(h, |h, r| hash(h, &r.to_le_bytes()));
+        hash(hash(h, &self.next.to_le_bytes()), &self.now().to_le_bytes())
+    }
+    /// False: the keys of the other players have not come yet, and `run_frame` would do nothing.
+    pub fn ready(&self) -> bool { self.group.as_ref().is_none_or(|g| g.ready()) }
     pub fn run_frame(&mut self) {
+        if let Some(mut g) = self.group.take() { g.run_frame(self); self.group = Some(g); return }
         let codes = std::mem::take(&mut self.codes);
         crate::patches::write(self, &codes);
         self.codes = codes;
@@ -641,7 +675,7 @@ impl Gba {
                     let (addr, f) = self.entries[i - 1];
                     if addr == pc | self.thumb as u32 { f(self); self.jumped = true; continue }
                 }
-                if self.jumped { self.misses.insert(pc | self.thumb as u32); }
+                if self.jumped && !self.entries.is_empty() { self.misses.insert(pc | self.thumb as u32); }
             }
             self.interpret();
         }

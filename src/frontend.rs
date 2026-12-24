@@ -12,6 +12,7 @@ const USAGE: &str = "options:
   --patches              with --headless: every patch that comes with the program
   --host                 wait for other players at once, as in the « Link » tab of the settings
   --join ADDRESS         connect to the host at once
+  --players N            with --host: begin by itself once there are N players (not for Pokémon)
   --interp               ignore the recompiled code (debugging)
   --headless N OUT.ppm   run N frames without a window, then write a screenshot
   --width N              with --headless: screen width, 240 to 568
@@ -93,7 +94,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     let mut save: Option<PathBuf> = None;
     let (mut headless, mut keys, mut interp, mut smooth, mut width, mut series) = (None, Vec::new(), false, false, 240, 0);
     let (mut vulkan, mut every, mut deep, mut clicks, mut patched) = (false, false, false, Vec::new(), false);
-    let mut online = (Online::Off, None);
+    let (mut online, mut players) = ((Online::Off, None), 0);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_else(|| { eprintln!("{USAGE}"); std::process::exit(2) });
@@ -102,6 +103,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
             "--interp" => interp = true,
             "--host" => online = (Online::Host, None),
             "--join" => online = (Online::Join, Some(val())),
+            "--players" => players = val().parse().expect("players"),
             "--smooth" => smooth = true,
             "--vulkan" => vulkan = true,
             "--3d" => deep = true,
@@ -150,7 +152,7 @@ pub fn run(rom: &'static [u8], tables: &[&[Entry]], default_save: &str, misses: 
     }
     match headless {
         Some((frames, out)) => run_headless(&mut g, frames, &out, &keys, &clicks, smooth, series, vulkan, every, deep),
-        None => if let Err(e) = run_window(&mut g, save.as_mut().unwrap(), fixed, &title(default_save), online) { eprintln!("{e}"); std::process::exit(1) },
+        None => if let Err(e) = run_window(&mut g, save.as_mut().unwrap(), fixed, &title(default_save), online, players) { eprintln!("{e}"); std::process::exit(1) },
     }
     if let Some(p) = &save { store_save(p, &mut g) }
     // No such folder once the executable is copied elsewhere
@@ -261,14 +263,14 @@ fn click(g: &mut Gba, mouse: &mut Mouse) {
     match g.menu_at(x, y) { Some(true) => mouse.click(x, y), Some(false) => mouse.act(), None => {} }
 }
 
-fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str, online: (Online, Option<String>)) -> Result<(), String> {
+fn run_window(g: &mut Gba, save: &mut PathBuf, fixed: bool, title: &str, online: (Online, Option<String>), players: usize) -> Result<(), String> {
     // The system mixer remembers one volume per program name: share it between all games
     sdl2::hint::set("SDL_APP_NAME", "GBASR");
     let sdl = sdl2::init()?;
     let mut settings = Settings::load();
     settings.has_clock = g.rtc.is_some();
-    settings.has_link = net::can(g.rom);
-    if settings.has_link { settings.online = online.0 }
+    settings.can_wait = net::can(g.rom);
+    (settings.online, settings.players) = (online.0, players);
     if let Some(a) = online.1 { settings.address = a }
     let mut net = None;
     let own = place(patches::FILE, "");
@@ -442,7 +444,16 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
                 o => present(o.canvas.as_mut().unwrap(), creator.as_ref().unwrap(), &mut tex, &fb.0, g.width, 1, &plain, None)?,
             }
             std::thread::sleep(frame);
-            next = Instant::now();
+            // The others are playing: this console goes on too, with no keys
+            if g.group.is_none() { next = Instant::now() }
+            early = false;
+            while next <= Instant::now() {
+                g.set_keys(0);
+                if !g.ready() { next = Instant::now() + frame / 4; break }
+                g.run_frame();
+                g.apu.out.clear();
+                next += frame;
+            }
             continue;
         }
         *under = None;
@@ -464,7 +475,7 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
         let keys = (0..10).fold(0, |a, i| a | (held(i) as u16) << i);
         if keys != 0 { mouse.stop(); mouse_keys = 0 }
         g.set_keys(keys | mouse_keys);
-        let turbo = held(10) && g.link.is_none(); // the others would not follow
+        let turbo = held(10) && g.link.is_none() && g.group.is_none(); // the others would not follow
         smoother.framegen = settings.smooth == FRAMEGEN && !turbo && !g.deep;
         // Smoothing: as many pictures as the display can show, and the game follows the clock
         let hz = output.window().display_index().and_then(|d| video.current_display_mode(d)).map_or(60, |m| if m.refresh_rate > 0 { m.refresh_rate as u32 } else { 60 });
@@ -487,6 +498,7 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
             if shown >= next { late as u32 + 1 } else { 0 }
         };
         for _ in 0..frames {
+            if !early && !g.ready() { next = Instant::now(); break } // the keys of the others are late
             if !std::mem::take(&mut early) { g.run_frame() }
             n += 1;
             if n % 60 == 0 { store_save(save, g) }
@@ -503,12 +515,13 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
             g.apu.out.clear();
             next += frame;
         }
+        if let Some((_, n)) = net { n.flush(g); }
         // As fine as the window, within what a processor can draw
         let scale = screen::fineness(look.zoom, look.filter);
         let phase = 1.0 - next.saturating_duration_since(shown).as_secs_f32() / frame.as_secs_f32();
         let started = Instant::now();
         // Fast displays leave no time for both in a row: a frame due at the next refresh is computed during the drawing
-        let start = !early && ahead > 0 && !turbo && hz > 100 && next <= shown + refresh;
+        let start = !early && ahead > 0 && !turbo && hz > 100 && next <= shown + refresh && g.ready();
         early |= start;
         let phase = if turbo { 1.0 } else { phase.clamp(0.0, 1.0) };
         if let Output { gpu: Some(gpu), window: Some(window), .. } = &mut output {
@@ -552,7 +565,7 @@ fn play(g: &mut Gba, save: &mut PathBuf, fixed: bool, video: &VideoSubsystem, mu
 fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(Online, Net)>) {
     if settings.online != net.as_ref().map_or(Online::Off, |n| n.0) {
         if net.take().is_some() { g.plug(None); settings.online_text.clear() }
-        let new = match settings.online { Online::Off => return, Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address)) };
+        let new = match settings.online { Online::Off => return, Online::Host => Net::host(net::PORT, g), Online::Join => Ok(Net::join(&settings.address, g)) };
         // A trade writes in both saves: the one from before stays
         store_save(save, g);
         let copy = if save.exists() { fs::copy(save, save.with_extension("avant-link.sav")).map(|_| ()) } else { Ok(()) };
@@ -562,6 +575,7 @@ fn connect(g: &mut Gba, save: &Path, settings: &mut Settings, net: &mut Option<(
         }
     }
     if let Some((_, n)) = net {
+        n.begin |= std::mem::take(&mut settings.begin) || settings.players > 1 && n.count() == settings.players;
         let on = n.exchange(g);
         settings.online_text.clone_from(&n.status);
         if !on { *net = None; settings.online = Online::Off; g.plug(None) }

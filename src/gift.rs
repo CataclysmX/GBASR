@@ -14,7 +14,7 @@ pub(crate) struct Wire {
     pub at: u64,
     pub words: [u16; PLAYERS],
 }
-impl Wire { fn new(id: u16) -> Wire { Wire { id, ready: true, started: None, at: u64::MAX, words: [0xFFFF; PLAYERS] } } }
+impl Wire { pub fn new(id: u16) -> Wire { Wire { id, ready: true, started: None, at: u64::MAX, words: [0xFFFF; PLAYERS] } } }
 
 /// What the BIOS of the player's console answers until the program has come.
 #[derive(Default)]

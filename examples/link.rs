@@ -47,7 +47,7 @@ fn main() {
                 assert_eq!(n, all.len().to_string());
                 let rom: &'static [u8] = Box::leak(std::fs::read(f).expect(f).into_boxed_slice());
                 let mut g = Gba::new(rom, &[]);
-                let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { Net::join("127.0.0.1:47421") });
+                let net = std::env::var("TCP").is_ok().then(|| if all.is_empty() { Net::host(47_421, &mut g).unwrap() } else { Net::join("127.0.0.1:47421", &g) });
                 if net.is_none() { g.link = Some(Link::new(all.len())) }
                 all.push(Player { net, g, todo: VecDeque::new(), wire: VecDeque::new(), sent: 0 });
             }

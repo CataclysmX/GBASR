@@ -74,9 +74,9 @@ impl Rtc {
                 self.cmd = Some(byte);
                 match byte >> 4 & 7 {
                     0 => self.control = 0,
-                    2 => self.data = date(self.control, clock.time()),
+                    2 => self.data = date(self.control, clock.date()),
                     4 => self.data = vec![self.control],
-                    6 => self.data = date(self.control, clock.time())[4..].to_vec(),
+                    6 => self.data = date(self.control, clock.date())[4..].to_vec(),
                     _ => self.data.clear(),
                 }
             }
@@ -88,16 +88,26 @@ impl Rtc {
 
 /// The time given to the game.
 #[derive(Clone, Copy)]
-pub struct Clock { pub mode: usize, /** Minutes added to the real time, less than a day. */ pub offset: i64, launch: (Instant, i64) }
+pub struct Clock { pub mode: usize, /** Minutes added to the real time, less than a day. */ pub offset: i64,
+    /// With other players: seconds since 1970 of the time to show, the same in all time zones.
+    pub fixed: Option<i64>, launch: (Instant, i64) }
 /// Modes: name in the settings file, label.
 pub const CLOCKS: [(&str, &str); 3] = [("REAL", "heure réelle"), ("DOUBLE", "réelle x2"), ("MANUAL", "manuelle")];
 const DOUBLE: usize = 1;
 const MANUAL: usize = 2;
 
 impl Default for Clock {
-    fn default() -> Clock { Clock { mode: 0, offset: 0, launch: (Instant::now(), real_time()) } }
+    fn default() -> Clock { Clock { mode: 0, offset: 0, fixed: None, launch: (Instant::now(), real_time()) } }
 }
 impl Clock {
+    fn date(&self) -> libc::tm {
+        // SAFETY: both pointers are valid during the call
+        if let Some(t) = self.fixed { return unsafe { let mut tm = std::mem::zeroed(); libc::gmtime_r(&(t as libc::time_t), &mut tm); tm } }
+        local(self.time())
+    }
+    /// What `fixed` must be to show the time of this clock.
+    // SAFETY: the pointer is valid during the call
+    pub fn shown(&self) -> i64 { unsafe { libc::timegm(&mut self.date()) as i64 } }
     /// Seconds since 1970.
     fn time(&self) -> i64 {
         match self.mode {
@@ -107,7 +117,7 @@ impl Clock {
             _ => real_time(),
         }
     }
-    pub fn hour_minute(&self) -> (i32, i32) { let tm = local(self.time()); (tm.tm_hour, tm.tm_min) }
+    pub fn hour_minute(&self) -> (i32, i32) { let tm = self.date(); (tm.tm_hour, tm.tm_min) }
     /// Sets the clock by hand, from the time it shows. It then runs at normal speed, also between two sessions.
     pub fn shift(&mut self, minutes: i64) {
         self.offset = ((self.time() - real_time()).div_euclid(60) + minutes).rem_euclid(24 * 60);
@@ -122,8 +132,7 @@ fn local(t: i64) -> libc::tm {
 }
 
 /// Date and time in BCD: year, month, day, weekday, hour, minute, second.
-fn date(control: u8, time: i64) -> Vec<u8> {
-    let tm = local(time);
+fn date(control: u8, tm: libc::tm) -> Vec<u8> {
     let (hour, pm) = if control & 0x40 != 0 { (tm.tm_hour, 0) } else { (tm.tm_hour % 12, (tm.tm_hour / 12) << 7) };
     let bcd = |v: i32| (v / 10 * 16 + v % 10) as u8;
     vec![bcd(tm.tm_year - 100), bcd(tm.tm_mon + 1), bcd(tm.tm_mday), bcd(tm.tm_wday), bcd(hour) | pm as u8, bcd(tm.tm_min), bcd(tm.tm_sec)]

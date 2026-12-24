@@ -8,6 +8,7 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 | Fichier | Rôle |
 |---|---|
 | `src/bin/launcher.rs` | Fenêtre qui liste les jeux, appelle `recomp` par `cargo run`, puis lance l'exécutable |
+| `src/group.rs` | Câble pour tous les jeux : chaque PC calcule les consoles de tous les joueurs, seules les touches voyagent |
 | `src/net.rs` | Messages du câble par TCP : l'hôte numérote les invités et relaie ; `TCP=1` pour le banc d'essai de `link.rs` |
 | `src/gift.rs` | Cadeaux : deux consoles sur un câble exact, BIOS du joueur en attente, multiboot ; banc d'essai : `examples/gift.rs` |
 | `src/link.rs` | Câble link à distance pour les Pokémon de 3e génération ; banc d'essai : `examples/link.rs` |
@@ -107,4 +108,11 @@ Après un crash : `coredumpctl list`, et le message dans `journalctl --user | gr
 - Essayé le 24/12/2026 : échange complet entre deux Rouge Feu, avec 0 et 6 images de délai aller. À 20 images, la liaison
   tient mais l'échange n'a pas été mené au bout. Échange complet aussi par TCP sur le même PC. Pas essayé : combat, 3 et
   4 joueurs, versions différentes, deux PC.
-- Si le joueur 2 part et que le joueur 3 reste, le jeu ne voit plus le 3 : les numéros doivent se suivre.
+- **Les autres jeux (`group.rs`).** Tous les PC doivent calculer la même chose au cycle près : même code (empreinte des
+  sources dans `ENGINE` ; y ajouter tout fichier qui change le déroulement), mêmes ROM et sauvegardes, même horloge, patchs
+  coupés. Le code compilé et l'interpréteur ne voient pas les interruptions au même moment : compilé pour tous si tous ont le
+  même, sinon interprété pour tous. Une empreinte de l'état est comparée chaque seconde ; si elle diffère, la partie s'arrête.
+  Quand un joueur part, l'hôte envoie des touches vides à sa place. Essais : `examples/group.rs` (plusieurs PC dans un seul
+  programme). Vu marcher : Mario Kart, Puyo Pop. Pas fait : « Single-Pak » (swi 0x25 vers un BIOS en attente, comme
+  `gift.rs`), transferts en mode normal 8/32 bits.
+- Pokémon : si le joueur 2 part et que le joueur 3 reste, le jeu ne voit plus le 3 : les numéros doivent se suivre.
