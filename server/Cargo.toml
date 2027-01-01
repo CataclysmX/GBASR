@@ -2,6 +2,7 @@
 name = "gbasr-server"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Meeting point of the players of GBASR: list, friend codes, relay"
 
 # On its own: no SDL2 nor Vulkan on a server

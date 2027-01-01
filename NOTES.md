@@ -105,14 +105,12 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
 
     cargo test --release --lib        # tests unitaires
     ./test.sh                         # ROMs de test du processeur
-    ./test-games.sh                   # vrais jeux, toutes les images lissées ; après tout changement du dessin
     ROM=jeu.gba cargo run --release --example any -- --headless 7345 image.ppm \
-        --width 382 --smooth --vulkan --keys "$(cat tools/keys/rouge-feu.txt)"
+        --width 382 --smooth --vulkan --keys 700:START,800:A
 
 `--vulkan` doit annoncer « 0 points differ ». `--series N` écrit les N dernières images. Largeurs : 240 (3:2), 382 (21:9),
-550 (31:9). `tools/keys/` contient les touches qui mènent d'une nouvelle partie au village (Rouge Feu : dehors vers
-l'image 7140) ou à la maison (Émeraude et Saphir : camion vers 6500, maison vers 9500). Un exécutable compilé accepte
-les mêmes options ; sans fenêtre, il ne touche pas à la vraie sauvegarde.
+550 (31:9). `--keys` appuie sur des touches aux images données. Un exécutable compilé accepte les mêmes options ; sans
+fenêtre, il ne touche pas à la vraie sauvegarde.
 
 Déclencher une entrée en combat dans Rouge Feu (France 1.0), avant l'image 7290 : écrire 0x0203C000 en 0x02039A2C, puis
 une tâche dans la case 3 de `gTasks` (0x03004FE0, 40 octets par tâche) : fonction 0x080D0BE1, active, précédente 2,

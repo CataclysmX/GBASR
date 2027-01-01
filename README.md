@@ -131,15 +131,16 @@ peut le copier seul sur un autre PC Linux qui a SDL2.
   contiennent la ROM) et les sauvegardes sont exclus par `.gitignore`.
 - Le code copié en RAM, ou non découvert, passe par l'interpréteur de secours. Les adresses ROM concernées sont
   notées dans `out/<jeu>/misses.txt` ; relancer `recomp` sur le jeu les compile.
-- Tests : `./test.sh` (télécharge les ROMs de jsmolka/gba-tests) et `./test-games.sh` (Mario Kart, Crazy Taxi, Sonic Advance, Minish Cap et trois
-  Pokémon de `roms/`, toutes les images lissées et comparées entre processeur et carte graphique).
+- Tests : `./test.sh` (télécharge les ROMs de jsmolka/gba-tests).
 - Paramètres : `~/.local/share/gbasr/settings.txt`. Pour reprendre le développement : `NOTES.md` et `TODO.md`.
 
 Sauvegardes gérées : SRAM, Flash 64K/128K, EEPROM 512 o/8 Ko (détectées dans la ROM), et horloge RTC.
 Non géré : adaptateur sans fil, câble à une seule cartouche (« Single-Pak »), capteurs (gyroscope, solaire, vibration), timings
 exacts au cycle.
 
-## Mentions légales
+## Licence et mentions légales
+
+Code sous licence [MIT](LICENSE). Elle ne couvre que ce dépôt, pas les jeux.
 
 Projet de fans, sans aucun lien avec Nintendo, Game Freak ou The Pokémon Company, ni approuvé par eux. Game Boy Advance,
 Pokémon, Zelda, Mario Kart et les autres noms cités sont des marques de leurs propriétaires ; ils ne servent ici qu'à dire
