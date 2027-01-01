@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # mesa-vulkan-drivers: Vulkan without a graphics card
-      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev mesa-vulkan-drivers
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev mesa-vulkan-drivers
       # Also recompiles free test ROMs (jsmolka/gba-tests) and runs them
       - run: ./test.sh
 
@@ -25,7 +25,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev mingw-w64 cmake
+      # Not mingw-w64: it brings four compilers, 300 MB, and the mirror can be slow
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev g++-mingw-w64-x86-64-win32 cmake
       - run: rustup target add x86_64-pc-windows-gnu
       - run: cargo build --release --target x86_64-pc-windows-gnu
       - run: cd server && cargo build --release --target x86_64-pc-windows-gnu
