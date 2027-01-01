@@ -319,6 +319,7 @@ fn main() {
         }
         return;
     }
+    if !roms::has_rust() { eprintln!("{}", roms::NO_RUST.join("\n")); std::process::exit(1) }
     rom.resize(rom.len().next_multiple_of(4), 0);
     let (done, problems) = text::import(&mut rom, &out).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     if done > 0 || !problems.is_empty() { println!("{done} textes traduits, {} refusés", problems.len()) }

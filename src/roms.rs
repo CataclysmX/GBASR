@@ -10,6 +10,30 @@ pub fn root() -> &'static str {
     })
 }
 
+pub fn has_rust() -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(format!("cargo{EXE_SUFFIX}")).is_file()))
+}
+/// What its absence changes. The launcher shows 58 characters a line.
+pub const NO_RUST: [&str; 17] = [
+    "Rust n'est pas installé sur cet ordinateur",
+    "",
+    "Sans lui :",
+    "- un nouveau jeu ne peut pas être compilé, ni donc joué",
+    "- une traduction ne peut pas être ajoutée à un jeu",
+    "- le serveur de rencontre (F9) ne démarre pas",
+    "",
+    "Les jeux déjà compilés et leurs sauvegardes marchent.",
+    "",
+    "Pour l'installer : https://rustup.rs (environ 1 Go)",
+    if cfg!(windows) { "Il faut aussi cmake et les outils C++ de Visual Studio." } else { "Il faut aussi gcc et SDL2 (fichiers de développement)." },
+    "Puis fermer la session et la rouvrir, sinon Rust reste",
+    "introuvable.",
+    "",
+    "La première compilation demande Internet. Elle est plus",
+    "longue que les suivantes, qui réutilisent le moteur déjà",
+    "compilé.",
+];
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for p in entries.flatten().map(|e| e.path()) {

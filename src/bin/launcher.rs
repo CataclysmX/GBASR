@@ -37,7 +37,7 @@ fn progress(step: usize, at: f32, time: f32) -> f32 {
 struct Giving { pair: Gift, save: PathBuf, kept: bool, message: String }
 
 #[derive(Default)]
-struct Launcher { gift: Option<PathBuf>, giving: Option<Giving>, games: Vec<Game>, query: String, at: usize, message: String, ask: Ask, queue: VecDeque<Wait>, done: usize, failed: usize, job: Option<Job>, playing: Option<Child>, server: Server }
+struct Launcher { gift: Option<PathBuf>, giving: Option<Giving>, games: Vec<Game>, query: String, at: usize, message: String, ask: Ask, queue: VecDeque<Wait>, done: usize, failed: usize, job: Option<Job>, playing: Option<Child>, server: Server, /** The window says that Rust is missing. */ no_rust: bool }
 
 /// The meeting server of `server/`, on this computer only. It stops with the launcher.
 #[derive(Default)]
@@ -129,6 +129,8 @@ impl Launcher {
         let was = self.server.0.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
         self.server = Server::default();
         if was { self.message = "Serveur de rencontre arrêté.".into(); return }
+        self.no_rust = !roms::has_rust();
+        if self.no_rust { return }
         let dir = Path::new(roms::root()).join("server");
         // shortcut: the window waits, some seconds the first time and nothing afterwards
         let run = || -> Result<Child, String> {
@@ -182,6 +184,8 @@ impl Launcher {
         // A running game keeps the processor for itself
         if self.job.is_some() || self.playing.is_some() || self.queue.is_empty() { return }
         if free() < ROOM { self.queue.clear(); self.message = "File arrêtée : moins de 5 Go libres sur le disque.".into(); return }
+        self.no_rust = !roms::has_rust();
+        if self.no_rust { self.queue.clear(); return }
         let game = self.queue.pop_front().unwrap();
         let mut c = Command::new("cargo");
         c.args(["run", "--release", "--quiet", "--bin", "recomp", "--manifest-path"]).arg(Path::new(roms::root()).join("Cargo.toml")).arg("--").arg(&game.rom);
@@ -189,7 +193,7 @@ impl Launcher {
             Ok(child) => self.job = Some(Job { child, game, since: Instant::now(), step: 0, step_at: 0.0 }),
             Err(e) => {
                 self.queue.clear();
-                self.message = if e.kind() == std::io::ErrorKind::NotFound { "Rust est nécessaire pour compiler : https://rustup.rs".into() } else { format!("Impossible de démarrer : {e}") };
+                self.message = format!("Impossible de démarrer : {e}");
             }
         }
     }
@@ -252,6 +256,7 @@ impl Launcher {
 
     /// False to leave.
     fn press(&mut self, k: Scancode) -> bool {
+        if self.no_rust { self.no_rust = !matches!(k, Scancode::Return | Scancode::KpEnter | Scancode::Escape); return true }
         let ask = std::mem::take(&mut self.ask);
         if ask != Ask::Nothing { self.message.clear() }
         match k {
@@ -285,6 +290,11 @@ impl Launcher {
         let (grey, white, yellow, dark) = (0x6318, 0x7FFF, 0x03FF, 0x4210);
         let mut fb = vec![0x1884u16; W * H];
         let mut text = |x: usize, y: usize, t: &str, color| print(&mut fb, W, x, y, t, color);
+        if self.no_rust {
+            for (i, line) in roms::NO_RUST.iter().enumerate() { text(8, 20 + i * 12, line, if i == 0 { yellow } else { white }) }
+            text(8, 258, "Entrée: continuer", dark);
+            return fb;
+        }
         let shown = self.shown();
         text(8, 6, &if self.query.is_empty() { if self.gift.is_some() { "Quel jeu reçoit le cadeau ?" } else { "Tape un nom pour chercher" }.into() } else { format!("Chercher : {}_", self.query) }, white);
         let count = format!("{} {}", shown.len(), if shown.len() == 1 { "jeu" } else { "jeux" });
@@ -379,7 +389,7 @@ fn run() -> Result<(), String> {
     let mut open_pads: Vec<GameController> = Vec::new();
     let mut events = sdl.event_pump()?;
     video.text_input().start();
-    let mut l = Launcher::default();
+    let mut l = Launcher { no_rust: !roms::has_rust(), ..Launcher::default() };
     l.load();
     let mut next = Instant::now();
     loop {
@@ -393,6 +403,8 @@ fn run() -> Result<(), String> {
                 Event::ControllerDeviceRemoved { which, .. } => { open_pads.retain(|p| p.instance_id() != which); continue }
                 _ if playing => continue,
                 Event::TextInput { .. } | Event::MouseWheel { .. } | Event::MouseButtonDown { .. } if l.giving.is_some() => continue,
+                Event::MouseButtonDown { .. } if l.no_rust => Scancode::Return,
+                Event::TextInput { .. } | Event::MouseWheel { .. } if l.no_rust => continue,
                 Event::TextInput { text, .. } => { l.query.push_str(&text); l.at = 0; continue }
                 Event::MouseWheel { y, .. } => { l.go(-3 * y as isize); continue }
                 Event::MouseButtonDown { mouse_btn: MouseButton::Left, y, clicks, .. } => {
@@ -461,6 +473,13 @@ mod tests {
         assert!(std::net::TcpStream::connect("127.0.0.1:47421").is_ok());
         l.press(Scancode::F9);
         assert!(l.server.0.is_none() && std::net::TcpStream::connect("127.0.0.1:47421").is_err());
+    }
+    #[test]
+    fn the_warning_without_rust_fits_and_closes() {
+        assert!(roms::NO_RUST.iter().all(|t| t.chars().count() <= 58));
+        let mut l = Launcher { no_rust: true, ..Launcher::default() };
+        assert!(l.press(Scancode::F9) && l.no_rust && l.server.0.is_none(), "it hides the list: the other keys wait");
+        assert!(l.press(Scancode::Escape) && !l.no_rust, "closes the warning, not the launcher");
     }
     #[test]
     fn a_game_is_found_and_the_list_stays_on_the_screen() {

@@ -15,7 +15,8 @@ cloner ce dépôt. Les jeux sont compilés sur le PC, il faut donc dans les deux
   d'Ubuntu 24.04 est trop ancien (les `.exe` plantent au lancement) ; celui de 26.04 convient ;
 - **Windows** : [cmake](https://cmake.org/download/) et les outils C++ de Visual Studio, que l'installateur de Rust propose.
 
-Vulkan 1.3 est facultatif. Créer un dossier `roms/` à la racine du projet et y mettre ses fichiers `.gba`. Dans l'archive, les
+Sans Rust, le lanceur prévient à l'ouverture : les jeux déjà compilés marchent, mais pas la compilation, les traductions ni le
+serveur de rencontre. Vulkan 1.3 est facultatif. Créer un dossier `roms/` à la racine du projet et y mettre ses fichiers `.gba`. Dans l'archive, les
 programmes sont déjà compilés, à la racine : `./launcher` au lieu de `./target/release/launcher`.
 
     cargo build --release
