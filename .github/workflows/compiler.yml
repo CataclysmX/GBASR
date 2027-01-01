@@ -79,7 +79,7 @@ jobs:
           ./out/arm/arm.exe --headless 120 shot.ppm
           echo "cac7fc52f7b70a84715261c6975a544dc5e3a912  shot.ppm" | sha1sum -c
       - run: |
-          unzip -q gbasr-windows-x86_64.zip
+          "$SYSTEMROOT/System32/tar.exe" -xf gbasr-windows-x86_64.zip
           curl -sSfLO https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba
           ./gbasr/recomp.exe arm.gba
           ./gbasr/out/arm/arm.exe --headless 120 shot2.ppm
