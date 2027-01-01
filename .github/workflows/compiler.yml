@@ -1,0 +1,37 @@
+name: Compiler et tester
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # mesa-vulkan-drivers: Vulkan without a graphics card
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev mesa-vulkan-drivers
+      # Also recompiles free test ROMs (jsmolka/gba-tests) and runs them
+      - run: ./test.sh
+
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev mingw-w64 cmake
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: cargo build --release --target x86_64-pc-windows-gnu
+      - run: cd server && cargo build --release --target x86_64-pc-windows-gnu
+      # A game for Windows, from a free test ROM
+      - run: |
+          cargo build --release --bin recomp
+          curl -sSfLO https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba
+          ./target/release/recomp --windows arm.gba out/arm
+          test -s out/arm/arm.exe
