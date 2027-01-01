@@ -1,6 +1,6 @@
 //! Static recompiler: GBA ROM -> Cargo workspace of Rust code linked with the `gbasr` runtime.
 use gbasr::cpu::{a_cost, a_flow, a_fmt, a_target, a_fetch, t_cost, t_fetch, t_flow, t_fmt, t_target, Fetch, A, T};
-use gbasr::{roms::{self, title, ROOT}, text};
+use gbasr::{roms::{self, root, title}, text};
 use std::{collections::BTreeSet, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 const BASE: u32 = 0x0800_0000;
@@ -345,7 +345,7 @@ fn main() {
     let out = fs::canonicalize(&out).expect("output directory");
     // All games share the compiled engine and libraries. Cargo cannot tell the parts of two games apart, except by their
     // date: one game at a time, and every file written again.
-    let shared = Path::new(ROOT).join("target/games");
+    let shared = Path::new(root()).join("target/games");
     fs::create_dir_all(&shared).expect("create output directory");
     let lock = fs::File::create(shared.join("lock")).expect("create lock");
     lock.lock().expect("wait for the other compilation");
@@ -354,7 +354,7 @@ fn main() {
         fs::create_dir_all(p.parent().unwrap()).expect("create output directory");
         fs::write(&p, s).expect("write output");
     };
-    let dep = format!("gbasr = {{ path = {ROOT:?} }}\n");
+    let dep = format!("gbasr = {{ path = {:?} }}\n", root());
     let (mut it, mut done) = (funcs.iter().peekable(), 0);
     for p in 0..PARTS {
         let (mut src, mut table) = (String::new(), String::new());
@@ -374,7 +374,7 @@ fn main() {
         // Optimising the parts takes most of the time, and spares only 5 to 15 % of the processor in the game: the engine counts more
         parts(&|p| format!("[profile.release.package.part{p}]\nopt-level = 0\n"))).as_bytes());
     // The same libraries as the engine
-    write("Cargo.lock", &fs::read(Path::new(ROOT).join("Cargo.lock")).unwrap_or_default());
+    write("Cargo.lock", &fs::read(Path::new(root()).join("Cargo.lock")).unwrap_or_default());
     let save = rom_path.with_extension("sav");
     write("src/main.rs", format!(
         "#![cfg_attr(windows, windows_subsystem = \"windows\")]\nfn main() {{\n    gbasr::frontend::run(include_bytes!(\"../rom.gba\"), &[{}], {:?}, {:?});\n}}\n",
@@ -388,7 +388,7 @@ fn main() {
     let ok = |c: &mut Command| c.status().unwrap_or_else(|e| panic!("{c:?}: {e}")).success();
     if !ok(Command::new("cargo").args(["build", "--release", "--quiet", "--manifest-path"]).arg(std::path::absolute(build.join("Cargo.toml")).expect("path")).arg("--target-dir").arg(&shared)
         .args(if windows { &["--target", WINDOWS][..] } else { &[] })
-        .current_dir(ROOT)) { // for .cargo/config.toml
+        .current_dir(root())) { // for .cargo/config.toml
         std::process::exit(1) }
     let (exe, made) = if windows { (out.join(format!("{name}.exe")), shared.join(WINDOWS).join("release/game.exe")) } else { (roms::exe(&out, &name), roms::exe(&shared.join("release"), "game")) };
     // Copied, then renamed: the old one may be running

@@ -1,8 +1,10 @@
 name: Compiler et tester
 
+# A tag such as v0.1.0 also publishes a release, once everything has passed
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -19,9 +21,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev mesa-vulkan-drivers
       # Also recompiles free test ROMs (jsmolka/gba-tests) and runs them
       - run: ./test.sh
+      - run: cd server && cargo build --release
+      # With the sources: compiling a game needs them
+      - run: git archive --prefix=gbasr/ --add-file=target/release/launcher --add-file=target/release/recomp --add-file=server/target/release/gbasr-server -o gbasr-linux-x86_64.tar.gz HEAD
+      # The archive, in another folder: compiles a game and runs it
+      - run: |
+          mkdir ../essai && tar xf gbasr-linux-x86_64.tar.gz -C ../essai
+          cp target/roms/arm.gba ../essai && cd ../essai
+          ./gbasr/recomp arm.gba
+          ./gbasr/out/arm/arm --headless 120 shot.ppm
+          echo "cac7fc52f7b70a84715261c6975a544dc5e3a912  shot.ppm" | sha1sum -c
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: gbasr-linux-x86_64.tar.gz
 
   windows:
-    runs-on: ubuntu-24.04
+    # Not 24.04: with Rust 1.101 its linker makes programs that crash at once
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -36,3 +53,55 @@ jobs:
           curl -sSfLO https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba
           ./target/release/recomp --windows arm.gba out/arm
           test -s out/arm/arm.exe
+      - run: |
+          bin=target/x86_64-pc-windows-gnu/release
+          git archive --prefix=gbasr/ --add-file=$bin/launcher.exe --add-file=$bin/recomp.exe --add-file=server/$bin/gbasr-server.exe -o gbasr-windows-x86_64.zip HEAD
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            gbasr-windows-x86_64.zip
+            out/arm/arm.exe
+
+  # On a real Windows: the game made on Linux, then the archive, which compiles the same one there
+  essai-windows:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      - run: |
+          ./out/arm/arm.exe --headless 120 shot.ppm
+          echo "cac7fc52f7b70a84715261c6975a544dc5e3a912  shot.ppm" | sha1sum -c
+      - run: |
+          unzip -q gbasr-windows-x86_64.zip
+          curl -sSfLO https://raw.githubusercontent.com/jsmolka/gba-tests/master/arm/arm.gba
+          ./gbasr/recomp.exe arm.gba
+          ./gbasr/out/arm/arm.exe --headless 120 shot2.ppm
+          echo "cac7fc52f7b70a84715261c6975a544dc5e3a912  shot2.ppm" | sha1sum -c
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, essai-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" gbasr-* --repo "$GITHUB_REPOSITORY" --title "GBASR $GITHUB_REF_NAME" --notes "$NOTES"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            Extraire l'archive de son système, mettre ses fichiers `.gba` dans un dossier `roms/` à côté du lanceur, puis ouvrir `launcher`.
+
+            Les jeux sont compilés sur le PC : il faut Rust, et SDL2 (Linux) ou cmake et les outils C++ de Visual Studio (Windows). Voir [Installer](https://github.com/CataclysmX/GBASR#installer).
+
+            Aucun jeu ni BIOS n'est fourni.

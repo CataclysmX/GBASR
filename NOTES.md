@@ -32,6 +32,9 @@ Après un changement dans `src/`, il faut relancer `recomp` sur chaque jeu.
   dans le programme ; `.cargo/config.toml` le fait compiler par les outils récents. Tests sous Wine, avec un `WINEPREFIX` à part :
   `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-ladvapi32"
   cargo test --release --lib --target x86_64-pc-windows-gnu`. `SDL_VIDEODRIVER=dummy` n'y ouvre pas de fenêtre.
+- **Release.** Envoyer une étiquette `v0.1.0` : `.github/workflows/compiler.yml` teste tout, puis publie les archives. `roms::root()` y
+  trouve les sources à côté du programme. Binutils 2.41 (Ubuntu 24.04) et Rust 1.101 : `.exe` qui plante dans
+  `lang_start`, même pour un programme vide ; d'où Ubuntu 26.04 pour Windows.
 - **Bit 13 de BGxCNT.** Il ne sert à rien pour un fond de texte ; `Halves::control` y note « ce fond continue dans les marges »
   (détail dans son commentaire). Un fond de 256 points ne continue qu'après 16 points de défilement sans réécriture, et
   jamais si un sol (plus de 48 lignes, ou réécrit en défilant) s'arrête au bord : Sonic garde donc le halo.

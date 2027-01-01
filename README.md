@@ -7,11 +7,16 @@ fréquence de l'écran, rendu 3D à l'essai, patchs, traduction et jeu à distan
 
 ## Installer
 
-Il faut [Rust](https://rustup.rs) et SDL2 avec ses fichiers de développement (`sdl2-compat` ou `sdl2` sur Arch et Manjaro,
-`libsdl2-dev` sur Debian et Ubuntu). Vulkan 1.3 est facultatif. Pour faire des `.exe` depuis Linux : mingw-w64, cmake et
-`rustup target add x86_64-pc-windows-gnu`.
+Télécharger l'archive de son système dans les [releases](https://github.com/CataclysmX/GBASR/releases) et l'extraire, ou
+cloner ce dépôt. Les jeux sont compilés sur le PC, il faut donc dans les deux cas [Rust](https://rustup.rs), et :
 
-Créer un dossier `roms/` à la racine du projet, y mettre ses fichiers `.gba`, puis :
+- **Linux** : SDL2 avec ses fichiers de développement (`sdl2-compat` ou `sdl2` sur Arch et Manjaro, `libsdl2-dev` sur Debian
+  et Ubuntu). Pour faire des `.exe` : mingw-w64, cmake et `rustup target add x86_64-pc-windows-gnu`. Avec Rust 1.101, celui
+  d'Ubuntu 24.04 est trop ancien (les `.exe` plantent au lancement) ; celui de 26.04 convient ;
+- **Windows** : [cmake](https://cmake.org/download/) et les outils C++ de Visual Studio, que l'installateur de Rust propose.
+
+Vulkan 1.3 est facultatif. Créer un dossier `roms/` à la racine du projet et y mettre ses fichiers `.gba`. Dans l'archive, les
+programmes sont déjà compilés, à la racine : `./launcher` au lieu de `./target/release/launcher`.
 
     cargo build --release
     ./target/release/launcher                  # fenêtre : choisir un jeu, le compiler si besoin, jouer

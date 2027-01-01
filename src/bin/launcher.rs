@@ -76,13 +76,13 @@ fn free() -> u64 {
     #[cfg(unix)]
     unsafe {
         let mut s = std::mem::zeroed();
-        let path = std::ffi::CString::new(roms::ROOT).expect("path");
+        let path = std::ffi::CString::new(roms::root()).expect("path");
         if libc::statvfs(path.as_ptr(), &mut s) == 0 { return s.f_bavail as u64 * s.f_frsize as u64 }
     }
     #[cfg(windows)]
     {
         extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, all_free: *mut u64) -> i32; }
-        let dir: Vec<u16> = roms::ROOT.encode_utf16().chain([0]).collect();
+        let dir: Vec<u16> = roms::root().encode_utf16().chain([0]).collect();
         let mut free = 0;
         // SAFETY: a text that ends with 0, and a place for the answer; the others may be null
         if unsafe { GetDiskFreeSpaceExW(dir.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0 { return free }
@@ -94,7 +94,7 @@ impl Launcher {
     /// Reads the folders again; the same game stays selected.
     fn load(&mut self) {
         let selected = self.selected().map(|g| g.name.clone());
-        let source = newest(&Path::new(roms::ROOT).join("src"));
+        let source = newest(&Path::new(roms::root()).join("src"));
         self.games = roms::list().into_iter().map(|rom| {
             let name = roms::title(&rom);
             let folder = roms::folder(&name);
@@ -112,7 +112,7 @@ impl Launcher {
 
     /// Starts a program that writes in `out/<log>`.
     fn start(c: &mut Command, log: &str, add: bool) -> std::io::Result<Child> {
-        let out = Path::new(roms::ROOT).join("out");
+        let out = Path::new(roms::root()).join("out");
         fs::create_dir_all(&out)?;
         let f = fs::OpenOptions::new().create(true).write(true).append(add).truncate(!add).open(out.join(log))?;
         c.stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f).spawn()
@@ -129,7 +129,7 @@ impl Launcher {
         let was = self.server.0.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
         self.server = Server::default();
         if was { self.message = "Serveur de rencontre arrêté.".into(); return }
-        let dir = Path::new(roms::ROOT).join("server");
+        let dir = Path::new(roms::root()).join("server");
         // shortcut: the window waits, some seconds the first time and nothing afterwards
         let run = || -> Result<Child, String> {
             let log = "server.log";
@@ -184,7 +184,7 @@ impl Launcher {
         if free() < ROOM { self.queue.clear(); self.message = "File arrêtée : moins de 5 Go libres sur le disque.".into(); return }
         let game = self.queue.pop_front().unwrap();
         let mut c = Command::new("cargo");
-        c.args(["run", "--release", "--quiet", "--bin", "recomp", "--manifest-path"]).arg(Path::new(roms::ROOT).join("Cargo.toml")).arg("--").arg(&game.rom);
+        c.args(["run", "--release", "--quiet", "--bin", "recomp", "--manifest-path"]).arg(Path::new(roms::root()).join("Cargo.toml")).arg("--").arg(&game.rom);
         match Launcher::start(&mut c, "launcher.log", self.done + self.failed > 0) {
             Ok(child) => self.job = Some(Job { child, game, since: Instant::now(), step: 0, step_at: 0.0 }),
             Err(e) => {
@@ -222,7 +222,7 @@ impl Launcher {
         if let Some(job) = &mut self.job {
             // What is left from the game before is older
             let new = |p: &Path| p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < job.since.elapsed()));
-            let parts = fs::read_dir(Path::new(roms::ROOT).join("target/games/release/deps")).into_iter().flatten().flatten().map(|f| f.path())
+            let parts = fs::read_dir(Path::new(roms::root()).join("target/games/release/deps")).into_iter().flatten().flatten().map(|f| f.path())
                 .filter(|p| p.extension().is_some_and(|e| e == "rlib") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("libpart")) && new(p)).count();
             let built = parts + new(&roms::folder(&job.game.name).join("build-tmp/Cargo.toml")) as usize;
             let step = STEPS.iter().rposition(|s| s.0 <= built).unwrap_or(0);
