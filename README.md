@@ -1,5 +1,18 @@
 # GBASR – recompilateur statique GBA (Rust)
 
+Transforme une ROM de Game Boy Advance en programme natif pour Linux ou Windows, avec écran large, mouvements lissés à la
+fréquence de l'écran, rendu 3D à l'essai, patchs, traduction et jeu à distance.
+
+**Aucun jeu ni BIOS n'est fourni**, et aucun lien pour en trouver : il faut ses propres ROM, copiées de ses cartouches.
+
+## Installer
+
+Il faut [Rust](https://rustup.rs) et SDL2 avec ses fichiers de développement (`sdl2-compat` ou `sdl2` sur Arch et Manjaro,
+`libsdl2-dev` sur Debian et Ubuntu). Vulkan 1.3 est facultatif. Pour faire des `.exe` depuis Linux : mingw-w64, cmake et
+`rustup target add x86_64-pc-windows-gnu`.
+
+Créer un dossier `roms/` à la racine du projet, y mettre ses fichiers `.gba`, puis :
+
     cargo build --release
     ./target/release/launcher                  # fenêtre : choisir un jeu, le compiler si besoin, jouer
     ./target/release/recomp                    # choisir dans la liste des jeux de roms/
@@ -123,4 +136,14 @@ peut le copier seul sur un autre PC Linux qui a SDL2.
 - Paramètres : `~/.local/share/gbasr/settings.txt`. Pour reprendre le développement : `NOTES.md` et `TODO.md`.
 
 Sauvegardes gérées : SRAM, Flash 64K/128K, EEPROM 512 o/8 Ko (détectées dans la ROM), et horloge RTC.
-Non géré : câble link, capteurs (gyroscope, solaire, vibration), timings exacts au cycle.
+Non géré : adaptateur sans fil, câble à une seule cartouche (« Single-Pak »), capteurs (gyroscope, solaire, vibration), timings
+exacts au cycle.
+
+## Mentions légales
+
+Projet de fans, sans aucun lien avec Nintendo, Game Freak ou The Pokémon Company, ni approuvé par eux. Game Boy Advance,
+Pokémon, Zelda, Mario Kart et les autres noms cités sont des marques de leurs propriétaires ; ils ne servent ici qu'à dire
+avec quels jeux le programme marche.
+
+Ce dépôt ne contient ni ROM, ni BIOS, ni image, son ou texte tiré d'un jeu. Un jeu compilé contient sa ROM : **ne pas le
+distribuer**, pas plus que le dossier `out/`.
